@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the picoKVM firmware: MicroPython for the ESP32-S3, with the application (src/) frozen in.
 #
-# Needs ESP-IDF v5.5.2 in the environment (`. $IDF_PATH/export.sh`). MicroPython is cloned into firmware/build/,
+# Needs ESP-IDF v5.5.4 in the environment (`. $IDF_PATH/export.sh`). MicroPython is cloned into firmware/build/,
 # unless MICROPY_DIR points to a checkout of MICROPYTHON_VERSION.
 #
 # Writes, to firmware/build/:

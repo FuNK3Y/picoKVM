@@ -17,7 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.2  # The ESP-IDF version firmware/build.sh's MicroPython supports
+    container: espressif/idf:v5.5.4  # The ESP-IDF version firmware/build.sh's MicroPython supports
     steps:
       - uses: actions/checkout@v7
         with:
