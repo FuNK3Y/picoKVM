@@ -240,8 +240,8 @@ content = r"""<!DOCTYPE html>
         </section>
 
         <section>
-            <h2>Monitors</h2>
-            <div id="monitors"></div>
+            <h2>Devices</h2>
+            <div id="devices"></div>
             <button onclick="addDdc()">+ Add a DDC/CI monitor</button>
             <button onclick="addOther()">+ Add another device (JSON)</button>
         </section>
@@ -261,7 +261,7 @@ content = r"""<!DOCTYPE html>
 
     <script>
         const $ = id => document.getElementById(id);
-        let monitors = []; // {type, data}: data keeps the settings the form does not show
+        let devices = []; // {type, data}: data keeps the settings the form does not show
         let passwordSet = false, passwordCleared = false; // Cleared: to be removed by the next save
 
         function showBrightness() {
@@ -351,7 +351,7 @@ content = r"""<!DOCTYPE html>
                 port.append(new Option('HDMI ' + hdmi, hdmi, false, data.hdmi === hdmi));
             port.onchange = () => {
                 data.hdmi = parseInt(port.value);
-                renderMonitors();
+                renderDevices();
             };
             box.append(field('Port', port));
             const [state, text] = monitorStatus(data.hdmi, reading);
@@ -360,8 +360,8 @@ content = r"""<!DOCTYPE html>
             status.append(Object.assign(document.createElement('span'), { className: 'dot ' + state }), text);
             const refresh = Object.assign(document.createElement('button'), { className: 'link', innerText: 'Refresh' });
             refresh.onclick = () => {
-                readMonitor(data.hdmi, true).then(renderMonitors);
-                renderMonitors();
+                readMonitor(data.hdmi, true).then(renderDevices);
+                renderDevices();
             };
             status.append(refresh);
             box.append(status);
@@ -376,15 +376,15 @@ content = r"""<!DOCTYPE html>
             powerOn.onchange = () => data.power_on = powerOn.checked;
             box.append(field(powerOn, ' Power the monitor on first'));
             if (!reading)
-                readMonitor(data.hdmi).then(renderMonitors);
+                readMonitor(data.hdmi).then(renderDevices);
         }
 
-        function renderMonitors() {
-            const container = $('monitors');
+        function renderDevices() {
+            const container = $('devices');
             container.replaceChildren();
-            if (!monitors.length)
+            if (!devices.length)
                 container.append(Object.assign(document.createElement('p'), { className: 'muted', innerText: 'None: only the USB peripherals switch.' }));
-            monitors.forEach((monitor, index) => {
+            devices.forEach((monitor, index) => {
                 const box = document.createElement('div');
                 box.className = 'monitor';
                 const head = document.createElement('div');
@@ -393,8 +393,8 @@ content = r"""<!DOCTYPE html>
                 title.innerText = monitor.type === 'DdcMonitor' ? 'DDC/CI monitor' : monitor.type;
                 const remove = Object.assign(document.createElement('button'), { className: 'link', innerText: 'Remove' });
                 remove.onclick = () => {
-                    monitors.splice(index, 1);
-                    renderMonitors();
+                    devices.splice(index, 1);
+                    renderDevices();
                 };
                 head.append(title, remove);
                 box.append(head);
@@ -419,14 +419,14 @@ content = r"""<!DOCTYPE html>
         }
 
         function addDdc() {
-            const used = monitors.filter(monitor => monitor.type === 'DdcMonitor').map(monitor => monitor.data.hdmi);
-            monitors.push({ type: 'DdcMonitor', data: { hdmi: used.includes(1) ? 2 : 1, inputs: { A: 15, B: 17 }, power_on: false } });
-            renderMonitors();
+            const used = devices.filter(monitor => monitor.type === 'DdcMonitor').map(monitor => monitor.data.hdmi);
+            devices.push({ type: 'DdcMonitor', data: { hdmi: used.includes(1) ? 2 : 1, inputs: { A: 15, B: 17 }, power_on: false } });
+            renderDevices();
         }
 
         function addOther() {
-            monitors.push({ type: 'GenericDevice', data: { uri: 'http://monitor/api', method: 'POST', kwargs: { A: { data: '' }, B: { data: '' } } } });
-            renderMonitors();
+            devices.push({ type: 'GenericDevice', data: { uri: 'http://monitor/api', method: 'POST', kwargs: { A: { data: '' }, B: { data: '' } } } });
+            renderDevices();
         }
 
         async function load() {
@@ -446,8 +446,8 @@ content = r"""<!DOCTYPE html>
             $('brightness').value = settings.led_idle_brightness;
             showBrightness();
             $('update_repository').value = settings.update_repository;
-            monitors = settings.devices;
-            renderMonitors();
+            devices = settings.devices;
+            renderDevices();
             passwordSet = settings.admin_password_set;
             showPassword();
         }
@@ -476,7 +476,7 @@ content = r"""<!DOCTYPE html>
                 led_idle_brightness: parseFloat($('brightness').value),
                 update_repository: $('update_repository').value,
                 admin_password: passwordCleared ? null : $('admin_password').value,
-                devices: monitors,
+                devices,
             };
             $('save').disabled = true;
             message.innerText = 'Saving...';
@@ -494,7 +494,7 @@ content = r"""<!DOCTYPE html>
                     passwordCleared = false;
                     $('wifi_password').value = $('admin_password').value = $('admin_password_confirm').value = '';
                     showPassword();
-                    renderMonitors(); // The input names in the monitors' labels
+                    renderDevices(); // The input names in the monitors' labels
                 }
             } catch (e) {
                 message.innerText = 'Not saved: ' + e.message;

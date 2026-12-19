@@ -20,7 +20,7 @@ The original build (M5Stack AtomS3 Lite + USB multiplexer) is no longer supporte
 ## Install
 1. Open the **[browser installer](https://funk3y.github.io/picoKVM/)** in Chrome or Edge, and plug the board's AUX / FLASH USB-C port into the computer.
 2. Install, then connect the board to your Wi-Fi from the same page.
-3. *Visit device* opens the [settings page](#settings): set the [admin password](#admin-password) first, then the input names and the monitors.
+3. *Visit device* opens the [settings page](#settings): set the [admin password](#admin-password) first, then the input names and the devices (monitors, ...).
 
 ## Wiring
 - Computers' video goes directly to the monitors, as without a KVM.
@@ -47,7 +47,7 @@ graph LR
 ```
 
 ## Settings
-The settings page (*Settings*, below the switch button at `http://picokvm.local`) edits everything: Wi-Fi, input names and colors, LED brightness, admin password, monitors and [updates](#updates).
+The settings page (*Settings*, below the switch button at `http://picokvm.local`) edits everything: Wi-Fi, input names and colors, LED brightness, admin password, devices (monitors, ...) and [updates](#updates).
 
 ### Admin password
 Once set, the admin password protects everything the settings page does: opening it, reading and changing the configuration, and installing updates, from the page or through the API. The browser asks for it (any user name); API calls send it as HTTP Basic credentials, e.g. `curl -u admin:<password>`. Switching inputs, the state and `/metrics` stay open.
@@ -58,8 +58,8 @@ To remove it, use *Clear password*, then *Save*, on the settings page, or send `
 
 It travels over plain HTTP, so anyone able to watch the network traffic can read it.
 
-### Monitors
-Monitors are added on the settings page: a form for DDC/CI monitors, JSON for the others ([`config.example.json`](config.example.json) has an example of each).
+### Devices
+Monitors, and other devices to switch along, are added under *Devices* on the settings page: a form for DDC/CI monitors, JSON for the others ([`config.example.json`](config.example.json) has an example of each).
 
 #### DDC/CI monitors
 Enable DDC/CI in the monitor's menu. For each computer, choose the monitor input it is on. The settings page reads the monitor: its name, the input it is on now, and the inputs it lists, named as the MCCS standard names them (VCP `0x60`: `15` DisplayPort 1, `17` HDMI 1, ...). Some monitors use other values, or name their ports differently: put the monitor on each computer's input by hand, and the page shows which value it is (*Other value...* takes any number). *Power the monitor on first* wakes up monitors that keep DDC/CI alive in standby.

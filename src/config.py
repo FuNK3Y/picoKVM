@@ -90,14 +90,16 @@ class Config:
         repository = settings.get("update_repository")
         if not isinstance(repository, str) or len([part for part in repository.split("/") if part]) != 2:
             raise ValueError("Update repository: owner/name")
+        if not isinstance(settings.get("devices"), list):
+            raise ValueError("Devices: a list, empty for none")
         devices = []
-        for number, device in enumerate(settings.get("devices", []), 1):
+        for number, device in enumerate(settings["devices"], 1):
             if not isinstance(device, dict) or device.get("type") not in Config._device_types or not isinstance(device.get("data"), dict):
-                raise ValueError(f"Monitor {number}: a type among {', '.join(Config._device_types)}, and its data")
+                raise ValueError(f"Device {number}: a type among {', '.join(Config._device_types)}, and its data")
             try:
                 devices.append(Config._device_types[device["type"]].from_dict(device["data"]))
             except (TypeError, ValueError) as e:  # Missing or unknown settings, invalid values
-                raise ValueError(f"Monitor {number} ({device['type']}): {e}")
+                raise ValueError(f"Device {number} ({device['type']}): {e}")
         restart = wireless_network != Config.wireless_network
         Config.wireless_network = wireless_network
         Config.inputs = {input: {"name": inputs[input]["name"], "color": inputs[input]["color"]} for input in ("A", "B")}

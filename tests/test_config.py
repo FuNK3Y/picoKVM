@@ -126,10 +126,11 @@ class ApplyTest(TestCase):
             ({"inputs": {"A": {"name": "", "color": "#007BFF"}, "B": {"name": "Laptop", "color": "#902a8d"}}}, "name"),
             ({"led_idle_brightness": 2}, "brightness"),
             ({"update_repository": "repo"}, "owner/name"),
-            ({"devices": [{"type": "Toaster", "data": {}}]}, "Monitor 1: a type"),
+            ({"devices": [{"type": "Toaster", "data": {}}]}, "Device 1: a type"),
+            ({"devices": None}, "Devices: a list"),  # Required: leaving it out does not remove them all
             ({"devices": [{"type": "DdcMonitor", "data": {"hdmi": 3, "inputs": {"A": 15, "B": 17}}}]}, "no HDMI port 3"),
             ({"devices": [{"type": "DdcMonitor", "data": {"hdmi": 1, "inputs": {"A": 15}}}]}, "inputs"),
-            ({"devices": [{"type": "SamsungMonitor", "data": {"hostname": "tv"}}]}, r"Monitor 1 \(SamsungMonitor\)"),
+            ({"devices": [{"type": "SamsungMonitor", "data": {"hostname": "tv"}}]}, r"Device 1 \(SamsungMonitor\)"),
         ):
             with self.assertRaisesRegex(ValueError, message):
                 Config.apply(settings(**changes))
