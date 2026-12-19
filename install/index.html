@@ -4,37 +4,210 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>picoKVM installer</title>
-    <!-- Published to GitHub Pages with each release (.github/workflows/firmware.yml), next to its firmware.bin and manifest.json -->
-    <script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+    <!-- Published to GitHub Pages with each release (.github/workflows/firmware.yml), next to its firmware.bin, its manifest.json
+         and ESP Web Tools (the version in install/package.json, which Dependabot bumps) -->
+    <script type="module" src="esp-web-tools/install-button.js"></script>
     <style>
-        :root { --text: #1d1d1f; --muted: #5f6368; --background: #fafafa; --accent: #3DBDE7; }
-        @media (prefers-color-scheme: dark) {
-            :root { --text: #e8eaed; --muted: #9aa0a6; --background: #1b1c1e; }
+        /* The device's own colors (src/style_css.py), light or dark as the browser prefers */
+        :root {
+            color-scheme: light dark;
+            --background: #f3f5f7;
+            --surface: #ffffff;
+            --text: #1d2125;
+            --muted: #5f6b76;
+            --border: #d5dbe1;
+            --accent: #5f7c93;
+            --on-accent: #ffffff;
         }
-        body { margin: 0; padding: 2rem 1rem; font-family: system-ui, sans-serif; line-height: 1.5; color: var(--text); background: var(--background); }
-        main { max-width: 40rem; margin: 0 auto; }
-        h1 { margin-top: 0; }
-        ol li { margin-bottom: 0.5rem; }
-        .muted { color: var(--muted); }
-        a { color: var(--accent); }
-        esp-web-install-button { display: block; margin: 1.5rem 0; --esp-tools-button-color: var(--accent); }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --background: #15181b;
+                --surface: #1f2428;
+                --text: #e4e8eb;
+                --muted: #98a3ad;
+                --border: #343b42;
+                --accent: #92a5b4;
+                --on-accent: #15181b;
+            }
+        }
+
+        body {
+            margin: 0;
+            background: var(--background);
+            color: var(--text);
+            font-family: system-ui, Arial, sans-serif;
+            line-height: 1.5;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 20px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+
+        header .name {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        header .name span {
+            color: var(--muted);
+            font-weight: 400;
+        }
+
+        a {
+            color: var(--accent);
+        }
+
+        main {
+            max-width: 640px;
+            margin: 0 auto;
+            padding: 24px 16px;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px 24px;
+            margin-bottom: 16px;
+        }
+
+        h1 {
+            margin: 0 0 4px;
+            font-size: 24px;
+        }
+
+        h2 {
+            margin: 0 0 12px;
+            font-size: 17px;
+        }
+
+        .muted {
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        esp-web-install-button {
+            display: block;
+            margin: 20px 0 8px;
+            /* Its dialogs */
+            --md-sys-color-primary: var(--accent);
+            --md-sys-color-on-primary: var(--on-accent);
+            --mdc-theme-primary: var(--accent);
+        }
+
+        button.connect {
+            padding: 12px 28px;
+            border: none;
+            border-radius: 8px;
+            background: var(--accent);
+            color: var(--on-accent);
+            font: inherit;
+            font-size: 17px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button.connect:hover {
+            filter: brightness(1.08);
+        }
+
+        .unsupported {
+            display: block;
+            padding: 10px 14px;
+            border-radius: 8px;
+            background: var(--background);
+            color: var(--muted);
+        }
+
+        ol.steps {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            counter-reset: step;
+        }
+
+        ol.steps li {
+            position: relative;
+            padding-left: 40px;
+            margin-bottom: 14px;
+            counter-increment: step;
+        }
+
+        ol.steps li:last-child {
+            margin-bottom: 0;
+        }
+
+        ol.steps li::before {
+            content: counter(step);
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: var(--on-accent);
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 26px;
+            text-align: center;
+        }
+
+        .card p:last-child {
+            margin-bottom: 0;
+        }
+
+        footer {
+            padding: 0 16px 24px;
+            text-align: center;
+        }
     </style>
 </head>
 <body>
+<header>
+    <div class="name">picoKVM <span>installer</span></div>
+    <a href="https://github.com/FuNK3Y/picoKVM">GitHub</a>
+</header>
 <main>
-    <h1>picoKVM installer</h1>
-    <p>Installs the latest <a href="https://github.com/FuNK3Y/picoKVM">picoKVM</a> firmware from the browser, then connects it to Wi-Fi.</p>
-    <ol>
-        <li>Plug the board's AUX / FLASH USB-C port into this computer.</li>
-        <li>Click <em>Connect</em>, pick the board's port (<em>USB JTAG/serial debug unit</em>), and install. Accept to erase the device: the firmware's flash layout needs it, and it also deletes the settings.</li>
-        <li>Once installed, the board restarts and the installer offers to connect it to Wi-Fi. <em>Visit device</em> then opens its settings page: set the admin password and the monitors there.</li>
-    </ol>
-    <esp-web-install-button manifest="manifest.json">
-        <span slot="unsupported">This browser cannot talk to USB devices: use Chrome or Edge on a computer.</span>
-        <span slot="not-allowed">The page must be opened over HTTPS.</span>
-    </esp-web-install-button>
-    <p class="muted">Already installed? <em>Connect</em> also changes the Wi-Fi network of a running picoKVM.</p>
-    <p class="muted">Installing fails to connect? Firmware older than this installer, or none, cannot be reached that way: hold BOOT, press RESET, release BOOT, then <em>Connect</em> again.</p>
+    <section class="card">
+        <h1>Install picoKVM</h1>
+        <p class="muted" id="release">Installs the latest firmware from the browser, then connects it to Wi-Fi.</p>
+        <esp-web-install-button manifest="manifest.json">
+            <button slot="activate" class="connect">Connect</button>
+            <span slot="unsupported" class="unsupported">This browser cannot talk to USB devices: use Chrome or Edge.</span>
+            <span slot="not-allowed" class="unsupported">The page must be opened over HTTPS.</span>
+        </esp-web-install-button>
+        <p class="muted">Already installed? <em>Connect</em> also changes the Wi-Fi network of a running picoKVM.</p>
+    </section>
+
+    <section class="card">
+        <h2>How it goes</h2>
+        <ol class="steps">
+            <li>Plug the board's AUX / FLASH USB-C port into this computer.</li>
+            <li>Click <em>Connect</em>, pick the board's port (<em>USB JTAG/serial debug unit</em>), and install. Accept to erase the device: the firmware's flash layout needs it, and it also deletes the settings.</li>
+            <li>Once installed, the board restarts and the installer offers to connect it to Wi-Fi. <em>Visit device</em> then opens its settings page: set the admin password and the monitors there.</li>
+        </ol>
+    </section>
+
+    <section class="card">
+        <h2>Cannot connect?</h2>
+        <p class="muted">Firmware older than this installer, or none, cannot be reached that way: hold BOOT, press RESET, release BOOT, then <em>Connect</em> again.</p>
+    </section>
 </main>
+<footer class="muted">
+    Uses <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>
+</footer>
+<script>
+    // The release this installer carries
+    fetch('manifest.json').then(response => response.json()).then(manifest => {
+        document.getElementById('release').innerText = 'Installs picoKVM ' + manifest.version + ' from the browser, then connects it to Wi-Fi.';
+    }).catch(() => {});
+</script>
 </body>
 </html>

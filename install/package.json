@@ -1,0 +1,8 @@
+{
+  "name": "picokvm-installer",
+  "private": true,
+  "description": "The browser installer's ESP Web Tools version: .github/workflows/firmware.yml publishes it next to install/index.html, Dependabot bumps it",
+  "dependencies": {
+    "esp-web-tools": "10.5.2"
+  }
+}
