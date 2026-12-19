@@ -23,6 +23,20 @@ content = r"""<!DOCTYPE html>
             margin-top: 20px;
         }
 
+        .corner {
+            position: fixed;
+            top: 12px;
+            right: 16px;
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+        }
+
+        #update {
+            display: flex;
+            color: var(--accent);
+        }
+
         .api-button.switching {
             animation: pulse 0.4s infinite alternate;
         }
@@ -51,6 +65,11 @@ content = r"""<!DOCTYPE html>
             button.style.backgroundColor = settings.color;
             button.classList.toggle('switching', !!state.switching);
             document.querySelector('#error').innerText = state.error ? 'Switch failed: ' + state.error : '';
+            if ('update' in state) { // From the events, not from a switch's answer
+                const update = document.querySelector('#update');
+                update.hidden = !state.update;
+                update.title = update.ariaLabel = 'Update ' + state.update + ' available';
+            }
         }
 
         // The state comes from the device as it changes, whoever switches (this page, another one, the button)
@@ -78,6 +97,8 @@ content = r"""<!DOCTYPE html>
 </head>
 
 <body>
+    <div class="corner">
+        <a id="update" href="/config#firmware" hidden><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 14h12"/></svg></a>    </div>
     <div class="button-container">
         <button class="api-button" onclick="toggle()">Loading...</button>
         <div id="error" class="error"></div>

@@ -122,6 +122,20 @@ content = r"""<!DOCTYPE html>
             font-size: 14px;
         }
 
+        /* A section's status, right of its title */
+        .head-status {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            align-items: baseline;
+            gap: 6px 8px;
+        }
+
+        button.icon {
+            align-self: center;
+            display: flex;
+        }
+
         .status button.link {
             margin-left: auto;
         }
@@ -196,15 +210,15 @@ content = r"""<!DOCTYPE html>
         <p><a href="/">&larr; Back</a></p>
         <h1>Settings</h1>
 
-        <section>
-            <h2>Firmware</h2>
-            <div id="version" class="muted">Loading...</div>
+        <section id="firmware">
+            <div class="head">
+                <h2>Firmware</h2>
+                <span class="head-status muted"><span id="update-dot" class="dot"></span><span id="update-text">Loading...</span><span id="update-to" hidden>&rarr; <a id="update-notes" target="_blank" rel="noopener" title="Release notes"></a></span><button id="update-install" class="link icon" hidden onclick="installLatest()"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 14h12"/></svg></button><button id="update-check" class="link icon" title="Check for updates" aria-label="Check for updates" onclick="checkUpdate()"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 1.5v3h-3"/></svg></button></span>
+            </div>
             <label>Update repository (GitHub)
                 <input id="update_repository" placeholder="owner/name">
             </label>
-            <button id="check" onclick="checkUpdate()">Check for updates</button>
-            <button id="install" class="primary" hidden onclick="installLatest()"></button>
-            <div id="update-message" class="muted"></div>
+            <label><input id="auto_update" type="checkbox"> Install new releases automatically</label>
             <div class="subsection">
                 <h3>Manual update</h3>
                 <label>Firmware file (firmware-ota.bin)
@@ -358,7 +372,8 @@ content = r"""<!DOCTYPE html>
             const status = document.createElement('div');
             status.className = 'status';
             status.append(Object.assign(document.createElement('span'), { className: 'dot ' + state }), text);
-            const refresh = Object.assign(document.createElement('button'), { className: 'link', innerText: 'Refresh' });
+            const refresh = Object.assign(document.createElement('button'), { className: 'link icon', innerHTML: $('update-check').innerHTML, title: 'Read the monitor again' });
+            refresh.ariaLabel = refresh.title;
             refresh.onclick = () => {
                 readMonitor(data.hdmi, true).then(renderDevices);
                 renderDevices();
@@ -445,7 +460,9 @@ content = r"""<!DOCTYPE html>
             }
             $('brightness').value = settings.led_idle_brightness;
             showBrightness();
-            $('update_repository').value = settings.update_repository;
+            $('update_repository').value = repository = settings.update_repository;
+            $('update-notes').href = 'https://github.com/' + repository + '/releases/tag/' + available; // If shown before the settings came
+            $('auto_update').checked = settings.auto_update;
             devices = settings.devices;
             renderDevices();
             passwordSet = settings.admin_password_set;
@@ -475,6 +492,7 @@ content = r"""<!DOCTYPE html>
                 },
                 led_idle_brightness: parseFloat($('brightness').value),
                 update_repository: $('update_repository').value,
+                auto_update: $('auto_update').checked,
                 admin_password: passwordCleared ? null : $('admin_password').value,
                 devices,
             };
@@ -490,6 +508,8 @@ content = r"""<!DOCTYPE html>
                     return;
                 }
                 if (response.ok) {
+                    repository = settings.update_repository;
+                    showStatus(); // A new repository forgets the release found in the previous one
                     passwordSet = !passwordCleared && (passwordSet || !!$('admin_password').value);
                     passwordCleared = false;
                     $('wifi_password').value = $('admin_password').value = $('admin_password_confirm').value = '';
@@ -502,60 +522,83 @@ content = r"""<!DOCTYPE html>
             $('save').disabled = false;
         }
 
-        async function showVersion() {
-            const response = await fetch('/api/update', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
+        let available = null; // The newer release to install, if any
+        let repository = ''; // Where it comes from, as saved
+        let running = ''; // The firmware version
+
+        // The firmware status, right of the section title: dot color, text; no links while busy
+        function showUpdate(state, text, busy) {
+            $('update-dot').className = 'dot ' + state;
+            $('update-text').innerText = text;
+            $('update-to').hidden = $('update-install').hidden = busy || !available;
+            $('update-notes').innerText = available;
+            $('update-install').title = $('update-install').ariaLabel = 'Install ' + available;
+            $('update-notes').href = 'https://github.com/' + repository + '/releases/tag/' + available;
+            $('update-check').hidden = !!busy;
+        }
+
+        function showAvailable(version, latest) {
+            running = version;
+            available = latest;
+            showUpdate(latest ? 'warn' : '', version);
+        }
+
+        // What the device tells (GET /api/status): the firmware row. Throws while it does not answer.
+        async function showStatus() {
+            const response = await fetch('/api/status', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
             const data = await response.json();
-            $('version').innerText = 'Running ' + data.version + (data.status ? ' (' + data.status + ')' : '');
-            return data.version;
+            if (data.last_update) // How the last update went, on mouseover
+                $('update-text').title = data.last_update;
+            showAvailable(data.version, data.update); // A newer release, found by the daily check
         }
 
         async function checkUpdate() {
-            $('check').disabled = true;
-            $('update-message').innerText = 'Checking...';
+            showUpdate('', 'Checking for updates...', true);
             try {
                 const response = await fetch('/api/update/latest');
                 const data = await response.json();
                 if (!response.ok)
                     throw new Error(data.message);
-                $('update-message').innerText = data.update_available ? '' : 'Up to date (' + data.latest + ')';
-                $('install').hidden = !data.update_available;
-                $('install').innerText = 'Install ' + data.latest;
+                if (data.newer)
+                    showAvailable(running, data.version);
+                else {
+                    available = null;
+                    showUpdate('on', running + ', up to date');
+                }
             } catch (e) {
-                $('update-message').innerText = 'Check failed: ' + e.message;
+                showUpdate('off', 'Check failed: ' + e.message);
             }
-            $('check').disabled = false;
         }
 
-        // After an update: the device restarts into it, then confirms it once back on the network
-        async function waitForRestart(message) {
-            message.innerText = 'Restarting...';
+        // After an update: the device restarts into it, then confirms it once back on the network. True once back.
+        async function waitForRestart(say) {
+            say('Restarting...');
             await new Promise(resolve => setTimeout(resolve, 5000));
             for (let attempt = 0; attempt < 60; attempt++) {
                 try {
-                    await showVersion();
-                    message.innerText = '';
-                    return;
+                    await showStatus();
+                    return true;
                 } catch (e) {
                     await new Promise(resolve => setTimeout(resolve, 3000));
                 }
             }
-            message.innerText = 'The device did not come back: check it over USB';
+            say('The device did not come back: check it over USB');
+            return false;
         }
 
         async function installLatest() {
-            $('install').disabled = true;
-            $('update-message').innerText = 'Downloading and installing (about a minute)...';
+            if (!confirm('Install ' + available + '? The device restarts into it.'))
+                return;
+            showUpdate('', 'Installing ' + available + ' (about a minute)...', true);
             try {
                 const response = await fetch('/api/update/latest', { method: 'POST' });
                 const data = await response.json();
                 if (!response.ok)
                     throw new Error(data.message);
-                $('install').hidden = true;
-                await waitForRestart($('update-message'));
+                await waitForRestart(text => showUpdate('', text, true));
             } catch (e) {
-                $('update-message').innerText = 'Update failed: ' + e.message;
+                showUpdate('off', 'Update failed: ' + e.message);
             }
-            $('install').disabled = false;
         }
 
         function upload() {
@@ -572,8 +615,8 @@ content = r"""<!DOCTYPE html>
                 const data = JSON.parse(request.responseText);
                 if (request.status !== 200)
                     $('upload-message').innerText = 'Update failed: ' + data.message;
-                else
-                    await waitForRestart($('upload-message'));
+                else if (await waitForRestart(text => $('upload-message').innerText = text))
+                    $('upload-message').innerText = '';
             };
             request.onerror = () => {
                 $('progress').hidden = true;
@@ -586,7 +629,7 @@ content = r"""<!DOCTYPE html>
 
         window.onload = () => {
             load();
-            showVersion();
+            showStatus().catch(() => {});
         };
     </script>
 </body>

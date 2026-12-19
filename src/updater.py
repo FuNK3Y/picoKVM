@@ -1,5 +1,6 @@
 import asyncio
 import binascii
+import gc
 import hashlib
 import json
 import machine
@@ -27,10 +28,14 @@ class Updater:
     _GITHUB_TIMEOUT = 30  # s: for the release lookup
     _DOWNLOAD_TIMEOUT = 300  # s: for the whole download, connection included
     _MAX_REDIRECTS = 3
+    _CHECK_DELAY = 60  # s after start-up before the first look for a new release: the network is up by then
+    _CHECK_INTERVAL = 24 * 3600  # s between two looks
+    _CHECK_RETRY = 3600  # s: after a failed look
 
     def __init__(self):
         self.version = self.image_version(self._read_header(Partition(Partition.RUNNING)))
         self.status = None  # Outcome of the last update, for the API
+        self.latest = None  # Version of the latest release, as last looked up
         self._trial = None
         self._watchdog = None
         try:
@@ -106,6 +111,54 @@ class Updater:
             os.remove(self._STATE_FILE)
             raise ValueError(f"Image rejected: {e}")
         return version
+
+    @staticmethod
+    def _release_number(version):
+        """(major, minor, patch) of v1.2.3, or of a build after it (v1.2.3-4-gabcdef, v1.2.3+); None for another form."""
+        try:
+            return tuple(int(part) for part in version.lstrip("v").split("-")[0].split("+")[0].split("."))
+        except ValueError:
+            return None
+
+    def newer(self, version):
+        """Whether the release version is newer than the running firmware."""
+        release, running = self._release_number(version), self._release_number(self.version)
+        if release is None or running is None:
+            return version != self.version
+        return release > running
+
+    @property
+    def available_update(self):
+        """Version of the newer release found by the last check, or None."""
+        return self.latest if self.latest and self.newer(self.latest) else None
+
+    async def check(self, repository):
+        """Looks up the latest release of repository (see latest_release()), and keeps its version."""
+        release = await self.latest_release(repository)
+        self.latest = release["version"]
+        return release
+
+    async def watch(self, repository, auto_update, lock):
+        """Looks for a new release once a day, and installs it when auto_update() holds, then restarts.
+
+        repository() and auto_update() follow the settings, which may change. lock is held while installing, as for
+        an update through the API: no switch while the flash is being written.
+        """
+        await asyncio.sleep(self._CHECK_DELAY)
+        while True:
+            gc.collect()  # The TLS session needs a large block of the ESP-IDF heap
+            try:
+                release = await self.check(repository())
+                if auto_update() and self.newer(release["version"]):
+                    async with lock:
+                        version = await self.install_release(release)
+                    print("Automatic update to", version)
+                    await self.restart()
+                delay = self._CHECK_INTERVAL
+            except Exception as e:  # Offline, GitHub's rate limit, a failed download, on trial, ...
+                print("Update check failed:", e)
+                delay = self._CHECK_RETRY
+            await asyncio.sleep(delay)
 
     async def latest_release(self, repository):
         """The latest GitHub release of repository: its version (tag), and its application image's URL, size and SHA-256."""
