@@ -1,0 +1,6 @@
+version: 2
+updates:
+  - package-ecosystem: npm  # ESP Web Tools, for the browser installer (install/package.json)
+    directory: /install
+    schedule:
+      interval: weekly

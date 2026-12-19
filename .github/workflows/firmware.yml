@@ -47,11 +47,14 @@ jobs:
             firmware/build/firmware-ota.bin
 
       - name: Installer
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: |  # install/index.html, with the release's image and its ESP Web Tools manifest
+        run: |  # install/index.html, with the release's image, ESP Web Tools (install/package.json) and its manifest; published by tags only
           mkdir -p firmware/build/pages
           cp install/index.html firmware/build/firmware.bin firmware/build/pages/
+          version=$(python3 -c 'import json; print(json.load(open("install/package.json"))["dependencies"]["esp-web-tools"])')
+          curl -fsSL "https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-$version.tgz" | tar -xz -C firmware/build package/dist/web
+          mv firmware/build/package/dist/web firmware/build/pages/esp-web-tools
+          test -f firmware/build/pages/esp-web-tools/install-button.js
           cat > firmware/build/pages/manifest.json <<EOF
           {
             "name": "picoKVM",
