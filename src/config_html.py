@@ -231,7 +231,10 @@ content = r"""<!DOCTYPE html>
         </section>
 
         <section>
-            <h2>Wi-Fi</h2>
+            <div class="head">
+                <h2>Wi-Fi</h2>
+                <span class="head-status muted" title="Read every 5 seconds: move the device or its antenna and watch it"><span id="signal" class="signal"><span></span><span></span><span></span><span></span></span><span id="wifi-status"></span></span>
+            </div>
             <p class="muted">Changing these restarts the device. If it cannot join the network any more, set them again over USB.</p>
             <label>Network (SSID) <input id="ssid"></label>
             <label>Password <input id="wifi_password" type="password" placeholder="Unchanged"></label>
@@ -277,6 +280,15 @@ content = r"""<!DOCTYPE html>
         const $ = id => document.getElementById(id);
         let devices = []; // {type, data}: data keeps the settings the form does not show
         let passwordSet = false, passwordCleared = false; // Cleared: to be removed by the next save
+
+        // Lights the bars of a .signal for a Wi-Fi signal in dBm (null: not connected); returns it in words
+        function showSignal(element, rssi) {
+            const level = rssi === null || rssi === undefined ? 0 : rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
+            const words = ['not connected', 'weak', 'fair', 'good', 'excellent'][level];
+            element.className = 'signal ' + (level ? words : '');
+            element.querySelectorAll('span').forEach((bar, index) => bar.classList.toggle('on', index < level));
+            return level ? rssi + ' dBm (' + words + ')' : words;
+        }
 
         function showBrightness() {
             $('brightness_value').innerText = Math.round($('brightness').value * 100) + '%';
@@ -509,7 +521,7 @@ content = r"""<!DOCTYPE html>
                 }
                 if (response.ok) {
                     repository = settings.update_repository;
-                    showStatus(); // A new repository forgets the release found in the previous one
+                    showStatus(true); // A new repository forgets the release found in the previous one
                     passwordSet = !passwordCleared && (passwordSet || !!$('admin_password').value);
                     passwordCleared = false;
                     $('wifi_password').value = $('admin_password').value = $('admin_password_confirm').value = '';
@@ -543,13 +555,23 @@ content = r"""<!DOCTYPE html>
             showUpdate(latest ? 'warn' : '', version);
         }
 
-        // What the device tells (GET /api/status): the firmware row. Throws while it does not answer.
-        async function showStatus() {
-            const response = await fetch('/api/status', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
-            const data = await response.json();
-            if (data.last_update) // How the last update went, on mouseover
-                $('update-text').title = data.last_update;
-            showAvailable(data.version, data.update); // A newer release, found by the daily check
+        // What the device tells (GET /api/status): the Wi-Fi signal, and with firmware, the firmware row. Throws while it does not answer.
+        async function showStatus(firmware) {
+            let data;
+            try {
+                const response = await fetch('/api/status', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
+                data = await response.json();
+            } catch (e) {
+                showSignal($('signal'), null);
+                $('wifi-status').innerText = 'The device does not answer';
+                throw e;
+            }
+            $('wifi-status').innerText = showSignal($('signal'), data.rssi);
+            if (firmware) {
+                if (data.last_update) // How the last update went, on mouseover
+                    $('update-text').title = data.last_update;
+                showAvailable(data.version, data.update); // A newer release, found by the daily check
+            }
         }
 
         async function checkUpdate() {
@@ -576,7 +598,7 @@ content = r"""<!DOCTYPE html>
             await new Promise(resolve => setTimeout(resolve, 5000));
             for (let attempt = 0; attempt < 60; attempt++) {
                 try {
-                    await showStatus();
+                    await showStatus(true);
                     return true;
                 } catch (e) {
                     await new Promise(resolve => setTimeout(resolve, 3000));
@@ -629,7 +651,11 @@ content = r"""<!DOCTYPE html>
 
         window.onload = () => {
             load();
-            showStatus().catch(() => {});
+            showStatus(true).catch(() => {});
+            setInterval(() => {
+                if (!document.hidden)
+                    showStatus(false).catch(() => {}); // The signal, for placing the device
+            }, 5000);
         };
     </script>
 </body>

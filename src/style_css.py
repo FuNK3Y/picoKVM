@@ -45,4 +45,46 @@ a {
 .error {
     color: var(--error);
 }
+
+/* Wi-Fi signal bars: showSignal() lights them, colored weak or fair below good */
+.signal {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+}
+
+.signal span {
+    width: 4px;
+    border-radius: 1px;
+    background: var(--border);
+}
+
+.signal span:nth-child(1) {
+    height: 30%;
+}
+
+.signal span:nth-child(2) {
+    height: 55%;
+}
+
+.signal span:nth-child(3) {
+    height: 80%;
+}
+
+.signal span:nth-child(4) {
+    height: 100%;
+}
+
+.signal span.on {
+    background: var(--ok);
+}
+
+.signal.fair span.on {
+    background: var(--warn);
+}
+
+.signal.weak span.on {
+    background: var(--error);
+}
 """
