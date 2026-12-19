@@ -62,6 +62,7 @@ def settings(**changes):
         "inputs": {"A": {"name": "PC", "color": "#007BFF"}, "B": {"name": "Laptop", "color": "#902a8d"}},
         "led_idle_brightness": 0.2,
         "update_repository": "owner/repo",
+        "auto_update": False,
         "devices": [{"type": "DdcMonitor", "data": {"hdmi": 1, "inputs": {"A": 15, "B": 17}}}],
     }
     content.update(changes)
@@ -92,6 +93,16 @@ class ApplyTest(TestCase):
         self.assertEqual([type(device).__name__ for device in Config.devices], ["DdcMonitor"])
         with open("config.json") as file:
             self.assertEqual(json.load(file)["update_repository"], "owner/repo")
+
+    def test_auto_update(self):
+        self.addCleanup(setattr, Config, "auto_update", False)
+        Config.apply(settings(auto_update=True))
+        self.assertIs(Config.auto_update, True)
+        with open("config.json") as file:
+            self.assertIs(json.load(file)["auto_update"], True)
+        self.assertIs(Config.public()["auto_update"], True)
+        Config.apply(settings(auto_update=False))
+        self.assertIs(Config.auto_update, False)
 
     def test_wifi_changes_restart(self):
         self.assertTrue(Config.apply(settings(wireless_network={"SSID": "office", "hostname": "picokvm"})))
@@ -126,10 +137,13 @@ class ApplyTest(TestCase):
             ({"inputs": {"A": {"name": "", "color": "#007BFF"}, "B": {"name": "Laptop", "color": "#902a8d"}}}, "name"),
             ({"led_idle_brightness": 2}, "brightness"),
             ({"update_repository": "repo"}, "owner/name"),
-            ({"devices": [{"type": "Toaster", "data": {}}]}, "Monitor 1: a type"),
+            ({"auto_update": "yes"}, "Automatic updates"),
+            ({"auto_update": None}, "Automatic updates"),  # Required, as the other settings GET /api/config gives
+            ({"devices": [{"type": "Toaster", "data": {}}]}, "Device 1: a type"),
+            ({"devices": None}, "Devices: a list"),  # Required: leaving it out does not remove them all
             ({"devices": [{"type": "DdcMonitor", "data": {"hdmi": 3, "inputs": {"A": 15, "B": 17}}}]}, "no HDMI port 3"),
             ({"devices": [{"type": "DdcMonitor", "data": {"hdmi": 1, "inputs": {"A": 15}}}]}, "inputs"),
-            ({"devices": [{"type": "SamsungMonitor", "data": {"hostname": "tv"}}]}, r"Monitor 1 \(SamsungMonitor\)"),
+            ({"devices": [{"type": "SamsungMonitor", "data": {"hostname": "tv"}}]}, r"Device 1 \(SamsungMonitor\)"),
         ):
             with self.assertRaisesRegex(ValueError, message):
                 Config.apply(settings(**changes))

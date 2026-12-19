@@ -185,8 +185,12 @@ class WLAN:
     def isconnected(self):
         return WLAN.connected
 
+    rssi = -50  # dBm; an exception: raised
+
     def status(self, name):
-        return -50
+        if isinstance(WLAN.rssi, Exception):
+            raise WLAN.rssi
+        return WLAN.rssi
 
 
 class ClientSession:
@@ -329,6 +333,7 @@ class TestCase(unittest.IsolatedAsyncioTestCase):
         WLAN.networks = {}
         WLAN.joined = None
         WLAN.scanned = []
+        WLAN.rssi = -50
         SoftI2C.writes.clear()
         SoftI2C.replies.clear()
         for recorded in (ClientSession.served, ClientSession.requests, ClientSession.connections, ClientSession.received, ClientSession.sent):

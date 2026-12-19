@@ -12,8 +12,9 @@ class Config:
     led_idle_brightness = 0  # 0 turns the LEDs off after a switch; 0 < x <= 1 keeps the active input's color, dimmed
     admin_password = None  # When set, required as HTTP Basic credentials (any user name) by the settings and the API calls that change the device
     update_repository = "FuNK3Y/picoKVM"  # GitHub repository whose latest release POST /api/update/latest installs
+    auto_update = False  # Installs a newer release of update_repository on its own, when the daily check finds one
     devices = []
-    _settings = ("wireless_network", "inputs", "led_idle_brightness", "admin_password", "update_repository")  # Others in config.json are ignored
+    _settings = ("wireless_network", "inputs", "led_idle_brightness", "admin_password", "update_repository", "auto_update")  # Others in config.json are ignored
     _device_types = {cls.__name__: cls for cls in (DdcMonitor, GenericDevice, SamsungMonitor)}
     _configFile = "config.json"
     _lastSaved = None
@@ -90,14 +91,19 @@ class Config:
         repository = settings.get("update_repository")
         if not isinstance(repository, str) or len([part for part in repository.split("/") if part]) != 2:
             raise ValueError("Update repository: owner/name")
+        auto_update = settings.get("auto_update")
+        if not isinstance(auto_update, bool):
+            raise ValueError("Automatic updates: true or false")
+        if not isinstance(settings.get("devices"), list):
+            raise ValueError("Devices: a list, empty for none")
         devices = []
-        for number, device in enumerate(settings.get("devices", []), 1):
+        for number, device in enumerate(settings["devices"], 1):
             if not isinstance(device, dict) or device.get("type") not in Config._device_types or not isinstance(device.get("data"), dict):
-                raise ValueError(f"Monitor {number}: a type among {', '.join(Config._device_types)}, and its data")
+                raise ValueError(f"Device {number}: a type among {', '.join(Config._device_types)}, and its data")
             try:
                 devices.append(Config._device_types[device["type"]].from_dict(device["data"]))
             except (TypeError, ValueError) as e:  # Missing or unknown settings, invalid values
-                raise ValueError(f"Monitor {number} ({device['type']}): {e}")
+                raise ValueError(f"Device {number} ({device['type']}): {e}")
         restart = wireless_network != Config.wireless_network
         Config.wireless_network = wireless_network
         Config.inputs = {input: {"name": inputs[input]["name"], "color": inputs[input]["color"]} for input in ("A", "B")}
@@ -105,6 +111,7 @@ class Config:
         admin_password = settings.get("admin_password", "")
         Config.admin_password = None if admin_password is None else admin_password or Config.admin_password
         Config.update_repository = repository
+        Config.auto_update = auto_update
         Config.devices = devices
         Config.save()
         return restart

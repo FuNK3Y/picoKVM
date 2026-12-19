@@ -42,6 +42,7 @@ async def main():
     await asyncio.start_server(WebServer(controller, MetricsProvider(updater), updater).handle_client, "0.0.0.0", 80)
     asyncio.create_task(ButtonHandler(board.BUTTON, controller.set_active_input).poll())
     asyncio.create_task(Improv(wlan, connect, updater.version).run())
+    asyncio.create_task(updater.watch(lambda: Config.update_repository, lambda: Config.auto_update, controller.lock))
     await updater.run(wlan.isconnected)  # Healthy: config loaded, web server up, and on the network
 
 

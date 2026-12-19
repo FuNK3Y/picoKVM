@@ -1,6 +1,7 @@
 import asyncio
 import binascii
 import json
+import network
 import board
 import sys
 import config_html
@@ -37,9 +38,9 @@ class WebServer:
             ("POST", "/api/active_input"): self.set_active_input,  # Toggles
             ("POST", "/api/active_input/<input>"): self.set_active_input,
             ("GET", "/api/events"): self.events,
+            ("GET", "/api/status"): self.get_status,
             ("GET", "/api/config"): self.get_config,
             ("POST", "/api/config"): self.set_config,
-            ("GET", "/api/update"): self.get_update,
             ("POST", "/api/update"): self.upload_update,
             ("GET", "/api/update/latest"): self.get_latest_release,
             ("POST", "/api/update/latest"): self.install_latest_release,
@@ -130,11 +131,24 @@ class WebServer:
     async def metrics(self, request):
         self.write_response(request.writer, "200 OK", self.metrics_provider.metrics(), "text/plain")
 
+    def status(self):
+        """The firmware version, how the last update went (or None), the version of a newer release found by the last
+        check (or None), and the Wi-Fi signal (dBm, None while not connected)."""
+        wlan = network.WLAN(network.STA_IF)
+        try:
+            rssi = wlan.status("rssi") if wlan.isconnected() else None
+        except OSError:
+            rssi = None
+        return {"version": self.updater.version, "last_update": self.updater.status, "update": self.updater.available_update, "rssi": rssi}
+
+    async def get_status(self, request):
+        self.json_response(request.writer, "200 OK", self.status())
+
     async def get_active_input(self, request):
         self.json_response(request.writer, "200 OK", self.controller.state())
 
     async def events(self, request):
-        """Server-sent events: the controller's state, on every change."""
+        """Server-sent events: the controller's state, on every change, with status() (sent again every _EVENT_INTERVAL)."""
         if self._event_streams >= self._MAX_EVENT_STREAMS:
             self.error(request.writer, "503 Service Unavailable", "Too many open pages")
             return
@@ -144,7 +158,9 @@ class WebServer:
             writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
             while True:
                 changed = self.controller.changed  # Before sending the state, not to miss a change in between
-                writer.write(f"data: {json.dumps(self.controller.state())}\n\n")
+                state = self.controller.state()
+                state.update(self.status())
+                writer.write(f"data: {json.dumps(state)}\n\n")
                 await writer.drain()
                 try:
                     await asyncio.wait_for(changed.wait(), self._EVENT_INTERVAL)
@@ -175,17 +191,17 @@ class WebServer:
         if size > self._MAX_CONFIG_SIZE:
             self.error(request.writer, "413 Content Too Large", f"At most {self._MAX_CONFIG_SIZE} bytes")
             return
+        repository = Config.update_repository
         try:
             restart = Config.apply(json.loads(await request.reader.readexactly(size)))
         except ValueError as e:  # Invalid JSON too
             self.error(request.writer, "400 Bad Request", str(e))
             return
+        if Config.update_repository != repository:  # The release found is another repository's
+            self.updater.latest = None
         self.json_response(request.writer, "200 OK", {"message": "Saved, restarting" if restart else "Saved", "restart": restart})
         if restart:  # The Wi-Fi settings only apply at start-up
             asyncio.create_task(self.updater.restart())
-
-    async def get_update(self, request):
-        self.json_response(request.writer, "200 OK", {"version": self.updater.version, "status": self.updater.status})
 
     async def upload_update(self, request):
         try:
@@ -199,16 +215,17 @@ class WebServer:
         await self.install_update(request.writer, lambda: self.updater.install(request.reader.read, size))
 
     async def get_latest_release(self, request):
+        """Looks up the latest release now: its version, and whether it is newer than the running firmware."""
         try:
-            latest = (await self.updater.latest_release(Config.update_repository))["version"]
+            latest = (await self.updater.check(Config.update_repository))["version"]
         except Exception as e:
             self.error(request.writer, "502 Bad Gateway", str(e))
         else:
-            self.json_response(request.writer, "200 OK", {"version": self.updater.version, "latest": latest, "update_available": latest != self.updater.version})
+            self.json_response(request.writer, "200 OK", {"version": latest, "newer": self.updater.newer(latest)})
 
     async def install_latest_release(self, request):
         async def install():
-            return await self.updater.install_release(await self.updater.latest_release(Config.update_repository))
+            return await self.updater.install_release(await self.updater.check(Config.update_repository))
 
         await self.install_update(request.writer, install)
 

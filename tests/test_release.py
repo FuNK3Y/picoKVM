@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import unittest
@@ -81,6 +82,79 @@ class ReleaseTest(TestCase):
         ClientSession.served[URL] = (404, b"")
         with self.assertRaisesRegex(OSError, "404"):
             await updater.install_release(await updater.latest_release("owner/repo"))
+
+
+class CheckTest(TestCase):
+    def test_newer(self):
+        updater = Updater()  # Runs v1.0.0
+        for version, newer in (("v2.0.0", True), ("v1.0.1", True), ("v1.0.0", False), ("v0.9.9", False), ("v1.10.0", True), ("beta", True)):
+            self.assertEqual(updater.newer(version), newer, version)
+        updater.version = "v1.0.0-3-gabcdef"  # A build after v1.0.0
+        self.assertFalse(updater.newer("v1.0.0"))
+        self.assertTrue(updater.newer("v1.0.1"))
+        updater.version = "custom"
+        self.assertTrue(updater.newer("v1.0.0"))
+        self.assertFalse(updater.newer("custom"))
+
+    async def test_check(self):
+        serve()
+        updater = Updater()
+        self.assertIsNone(updater.available_update)
+        self.assertEqual((await updater.check("owner/repo"))["version"], "v2.0.0")
+        self.assertEqual((updater.latest, updater.available_update), ("v2.0.0", "v2.0.0"))
+        serve(tag="v1.0.0")
+        await updater.check("owner/repo")
+        self.assertEqual((updater.latest, updater.available_update), ("v1.0.0", None))
+
+    async def test_watch(self):
+        updater = Updater()
+        updater._CHECK_DELAY = 0
+        updater._CHECK_INTERVAL = 0.2
+        updater._CHECK_RETRY = 0.05
+        ClientSession.served[API] = (403, b"{}")  # GitHub's rate limit: tried again sooner
+        task = asyncio.ensure_future(updater.watch(lambda: "owner/repo", lambda: False, asyncio.Lock()))
+        await asyncio.sleep(0.12)
+        self.assertIsNone(updater.latest)
+        serve()
+        await asyncio.sleep(0.1)
+        self.assertEqual(updater.available_update, "v2.0.0")
+        serve(tag="v1.0.0")
+        await asyncio.sleep(0.25)  # The next day
+        self.assertIsNone(updater.available_update)
+        self.assertIsNone(Partition.booted)  # Found, not installed
+        task.cancel()
+
+    async def test_auto_update(self):
+        updater = Updater()
+        updater._CHECK_DELAY = 0
+        updater._CHECK_RETRY = 0.05
+        restarts = []
+
+        async def restart():
+            restarts.append(Partition.booted)
+
+        updater.restart = restart
+        lock = asyncio.Lock()
+        serve(tag="v1.0.0")  # Already running it: nothing to install
+        task = asyncio.ensure_future(updater.watch(lambda: "owner/repo", lambda: True, lock))
+        await asyncio.sleep(0.02)
+        self.assertEqual((Partition.booted, restarts), (None, []))
+        task.cancel()
+        serve()
+        await lock.acquire()  # A switch in progress: the install waits for it
+        task = asyncio.ensure_future(updater.watch(lambda: "owner/repo", lambda: True, lock))
+        await asyncio.sleep(0.02)
+        self.assertIsNone(Partition.booted)
+        lock.release()
+        await asyncio.sleep(0.05)
+        self.assertEqual(restarts, ["ota_1"])
+        task.cancel()
+        Partition.boot()
+        serve(data=IMAGE[:6000])  # A failed download: tried again later
+        task = asyncio.ensure_future(updater.watch(lambda: "owner/repo", lambda: True, lock))
+        await asyncio.sleep(0.02)
+        self.assertEqual(len(restarts), 1)
+        task.cancel()
 
 
 if __name__ == "__main__":

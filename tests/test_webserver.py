@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import mocks
 import board
-from mocks import ClientSession, Partition, SoftI2C, TestCase, image
+from mocks import WLAN, ClientSession, Partition, SoftI2C, TestCase, image
 from config import Config
 from controller import Controller
 from metrics_provider import MetricsProvider
@@ -122,6 +122,7 @@ class WebServerTest(TestCase):
         self.assertIn(b"Content-Type: text/event-stream", head)
         events = [json.loads(line[6:]) for line in body.split(b"\n\n") if line]
         self.assertEqual([(list(event["active_input"]), event["switching"] and list(event["switching"])) for event in events], [(["A"], None), (["A"], ["B"]), (["B"], None)])
+        self.assertEqual((events[0]["rssi"], events[0]["update"]), (-50, None))
 
         self.server._EVENT_INTERVAL = 0.05  # The state is sent again while nothing changes
         self.server.controller._notify()  # Ends the current, longer wait
@@ -144,7 +145,7 @@ class WebServerTest(TestCase):
         self.assertEqual((await self.request("POST /api/active_input/ HTTP/1.1\r\n"))[2]["active_input"], {"A": Config.inputs["A"]})  # Toggles
         self.assertEqual((await self.request("POST /api/active_input/C HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
         self.assertEqual((await self.request("GET /api/active_input/A HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
-        self.assertEqual((await self.request("GET /api/update/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
+        self.assertEqual((await self.request("GET /api/status/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
 
     async def test_errors(self):
         status, _, content = await self.request("POST /api/update HTTP/1.1\r\nAuthorization: Basic A\r\n")  # Not base64
@@ -170,8 +171,12 @@ class WebServerTest(TestCase):
         from test_config import settings
 
         Config.wireless_network = {"SSID": "home", "hostname": "picokvm", "password": "wifi"}  # As settings() has it
-        status, _, content = await post(json.dumps(settings()).encode())
+        self.updater.latest = "v2.0.0"
+        status, _, content = await post(json.dumps(settings(update_repository="owner/repo")).encode())
         self.assertEqual((status, content), ("HTTP/1.1 200 OK", {"message": "Saved", "restart": False}))
+        self.assertEqual(self.updater.latest, "v2.0.0")  # Same repository
+        await post(json.dumps(settings(update_repository="other/repo")).encode())
+        self.assertIsNone(self.updater.latest)  # Another repository's release
         self.assertEqual(self.restarts, 0)
         status, _, content = await post(json.dumps(settings(wireless_network={"SSID": "other", "hostname": "kvm"})).encode())
         self.assertEqual(content, {"message": "Saved, restarting", "restart": True})
@@ -220,16 +225,26 @@ class WebServerTest(TestCase):
         self.assertEqual(status, "HTTP/1.1 411 Length Required")
         self.assertEqual(self.restarts, 0)
 
-    async def test_version(self):
-        status, _, content = await self.request("GET /api/update HTTP/1.1\r\n")
-        self.assertEqual(content, {"version": "v1.0.0", "status": None})
+    async def test_status(self):
+        status, _, content = await self.request("GET /api/status HTTP/1.1\r\n")  # Open, as the main page
+        self.assertEqual((status, content), ("HTTP/1.1 200 OK", {"version": "v1.0.0", "last_update": None, "update": None, "rssi": -50}))
+        self.updater.latest = "v2.0.0"  # Found by the daily check
+        self.updater.status = "Updated from v0.9.0 to v1.0.0"
+        WLAN.connected = False
+        _, _, content = await self.request("GET /api/status HTTP/1.1\r\n")
+        self.assertEqual((content["update"], content["last_update"], content["rssi"]), ("v2.0.0", "Updated from v0.9.0 to v1.0.0", None))
+        self.assertEqual((await self.request("GET /api/update HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")  # Merged into /api/status
+        WLAN.connected = True
+        WLAN.rssi = OSError("not connected")  # Between a drop and isconnected() noticing it
+        self.assertIsNone((await self.request("GET /api/status HTTP/1.1\r\n"))[2]["rssi"])
 
     async def test_latest_release(self):
         from test_release import API, serve
 
         serve()
         _, _, content = await self.request("GET /api/update/latest HTTP/1.1\r\n")
-        self.assertEqual(content, {"version": "v1.0.0", "latest": "v2.0.0", "update_available": True})
+        self.assertEqual(content, {"version": "v2.0.0", "newer": True})
+        self.assertEqual(self.updater.available_update, "v2.0.0")  # The main page tells it too
         self.assertEqual((await self.request("POST /api/update/latest HTTP/1.1\r\n"))[0], "HTTP/1.1 401 Unauthorized")
         status, _, content = await self.request("POST /api/update/latest HTTP/1.1\r\n" + credentials("secret"))
         self.assertEqual(status, "HTTP/1.1 200 OK")

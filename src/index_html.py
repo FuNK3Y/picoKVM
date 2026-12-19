@@ -23,6 +23,20 @@ content = r"""<!DOCTYPE html>
             margin-top: 20px;
         }
 
+        .corner {
+            position: fixed;
+            top: 12px;
+            right: 16px;
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+        }
+
+        #update {
+            display: flex;
+            color: var(--accent);
+        }
+
         .api-button.switching {
             animation: pulse 0.4s infinite alternate;
         }
@@ -51,6 +65,22 @@ content = r"""<!DOCTYPE html>
             button.style.backgroundColor = settings.color;
             button.classList.toggle('switching', !!state.switching);
             document.querySelector('#error').innerText = state.error ? 'Switch failed: ' + state.error : '';
+            if ('update' in state) { // From the events, not from a switch's answer
+                const signal = document.querySelector('.corner .signal');
+                signal.title = 'Wi-Fi signal: ' + showSignal(signal, state.rssi);
+                const update = document.querySelector('#update');
+                update.hidden = !state.update;
+                update.title = update.ariaLabel = 'Update ' + state.update + ' available';
+            }
+        }
+
+        // Lights the bars of a .signal for a Wi-Fi signal in dBm (null: not connected); returns it in words
+        function showSignal(element, rssi) {
+            const level = rssi === null || rssi === undefined ? 0 : rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
+            const words = ['not connected', 'weak', 'fair', 'good', 'excellent'][level];
+            element.className = 'signal ' + (level ? words : '');
+            element.querySelectorAll('span').forEach((bar, index) => bar.classList.toggle('on', index < level));
+            return level ? rssi + ' dBm (' + words + ')' : words;
         }
 
         // The state comes from the device as it changes, whoever switches (this page, another one, the button)
@@ -78,6 +108,10 @@ content = r"""<!DOCTYPE html>
 </head>
 
 <body>
+    <div class="corner">
+        <a id="update" href="/config#firmware" hidden><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2 14h12"/></svg></a>
+        <span class="signal" title="Wi-Fi signal"><span></span><span></span><span></span><span></span></span>
+    </div>
     <div class="button-container">
         <button class="api-button" onclick="toggle()">Loading...</button>
         <div id="error" class="error"></div>
