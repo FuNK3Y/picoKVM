@@ -96,6 +96,7 @@ class WebServerTest(TestCase):
         self.assertEqual(status, "HTTP/1.1 200 OK")
         self.assertIn("Content-Type: text/css", headers)
         self.assertIn(b"prefers-color-scheme: dark", content)
+        self.assertIn(b"[hidden]", content)  # Both pages hide elements that have a display of their own
 
     async def test_input(self):
         status, _, content = await self.request("POST /api/input/switch/B HTTP/1.1\r\n")

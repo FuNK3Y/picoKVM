@@ -96,10 +96,6 @@ content = r"""<!DOCTYPE html>
             background: var(--surface);
         }
 
-        [hidden] {
-            display: none !important; /* Over the display of the inputs */
-        }
-
         h3 {
             font-size: 15px;
         }
