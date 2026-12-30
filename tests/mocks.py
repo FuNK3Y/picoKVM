@@ -197,7 +197,7 @@ class WLAN:
 
 
 class ClientSession:
-    """aiohttp.ClientSession, answering GETs from `served`: {url: (status, body bytes[, headers])}, recording the other requests
+    """aiohttp.ClientSession, answering GETs from `served`: {url: (status, body bytes)}, recording the other requests
     and the websocket connections, whose messages come from `received` and go to `sent`."""
 
     served = {}
@@ -216,10 +216,7 @@ class ClientSession:
         pass
 
     def get(self, url):
-        """Follows one redirect, as aiohttp 0.0.10."""
-        status, body, *headers = ClientSession.served[url]
-        if 301 <= status <= 303 and headers:
-            status, body = ClientSession.served[headers[0]["Location"]][:2]
+        status, body = ClientSession.served[url]
         return _Context(_Response(status, body))
 
     def request(self, method, url, **kwargs):

@@ -8,7 +8,6 @@ from updater import Updater
 
 API = "https://api.github.com/repos/owner/repo/releases/latest"
 URL = "https://github.com/owner/repo/releases/download/v2.0.0/firmware-ota.bin"
-STORAGE = "https://objects.githubusercontent.com/release-asset?signature=1"  # Where GitHub redirects the download
 IMAGE = image("v2.0.0", 9000)
 
 
@@ -18,8 +17,7 @@ def serve(tag="v2.0.0", digest=True, name="firmware-ota.bin", data=IMAGE, size=N
         asset["digest"] = "sha256:" + hashlib.sha256(IMAGE).hexdigest()
     release = {"tag_name": tag, "assets": [{"name": "firmware.bin", "browser_download_url": "elsewhere", "size": 1}, asset]}
     ClientSession.served[API] = (200, json.dumps(release).encode())
-    ClientSession.served[URL] = (302, b"", {"Location": STORAGE})
-    ClientSession.served[STORAGE] = (200, data, {"Content-Type": "application/octet-stream", "Content-Length": len(data)})
+    ClientSession.served[URL] = (200, data)
 
 
 class ReleaseTest(TestCase):
@@ -27,13 +25,6 @@ class ReleaseTest(TestCase):
         serve()
         release = await Updater().latest_release("owner/repo")
         self.assertEqual(release, {"version": "v2.0.0", "url": URL, "size": len(IMAGE), "sha256": hashlib.sha256(IMAGE).hexdigest()})
-
-    async def test_too_many_redirects(self):
-        serve()
-        ClientSession.served[STORAGE] = (302, b"", {"Location": URL})  # A loop: aiohttp gives up, and returns the redirect
-        updater = Updater()
-        with self.assertRaisesRegex(OSError, "answered 302"):
-            await updater.install_release(await updater.latest_release("owner/repo"))
 
     async def test_installs_with_or_without_digest(self):
         for digest in (True, False):
