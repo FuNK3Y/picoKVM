@@ -60,22 +60,25 @@ class WDT:
         self.feeds += 1
 
 
-class SoftI2C:
+class I2C:
     writes = []
     replies = {}  # (SDA pin, address) -> bytes readfrom() returns, or a function of the last write there giving them; others do not answer
 
-    def __init__(self, sda, scl, freq):
+    created = []  # (controller, SDA pin, SCL pin)
+
+    def __init__(self, id, sda, scl, freq):
+        I2C.created.append((id, sda.number, scl.number))
         self.sda = sda.number
 
     def writeto(self, address, data):
-        SoftI2C.writes.append((self.sda, address, bytes(data)))
+        I2C.writes.append((self.sda, address, bytes(data)))
 
     def readfrom(self, address, size):
-        if (self.sda, address) not in SoftI2C.replies:
+        if (self.sda, address) not in I2C.replies:
             raise OSError(19)  # ENODEV: NACK
-        reply = SoftI2C.replies[(self.sda, address)]
+        reply = I2C.replies[(self.sda, address)]
         if callable(reply):
-            reply = reply([data for sda, written, data in SoftI2C.writes if (sda, written) == (self.sda, address)][-1])
+            reply = reply([data for sda, written, data in I2C.writes if (sda, written) == (self.sda, address)][-1])
         return reply[:size]
 
 
@@ -194,7 +197,7 @@ class WLAN:
 
 
 class ClientSession:
-    """aiohttp.ClientSession, answering GETs from `served`: {url: (status, body bytes[, headers])}, recording the other requests
+    """aiohttp.ClientSession, answering GETs from `served`: {url: (status, body bytes)}, recording the other requests
     and the websocket connections, whose messages come from `received` and go to `sent`."""
 
     served = {}
@@ -213,18 +216,8 @@ class ClientSession:
         pass
 
     def get(self, url):
-        status, body = ClientSession.served[url][:2]
+        status, body = ClientSession.served[url]
         return _Context(_Response(status, body))
-
-    async def request_raw(self, method, url, headers={}):
-        """The response as it comes from the socket: status line, headers, body."""
-        ClientSession.requests.append((method, url, {"headers": dict(headers)}))
-        status, body, *response_headers = ClientSession.served[url]
-        response_headers = "".join(f"{name}: {value}\r\n" for name, value in (response_headers[0] if response_headers else {}).items())
-        stream = _Stream()
-        stream.feed_data(f"HTTP/1.0 {status} Status\r\n{response_headers}\r\n".encode() + body)
-        stream.feed_eof()
-        return stream
 
     def request(self, method, url, **kwargs):
         ClientSession.requests.append((method, url, kwargs))
@@ -243,15 +236,6 @@ class _WebSocket:
         ClientSession.sent.append(message)
 
 
-class _Stream(asyncio.StreamReader):
-    """MicroPython's asyncio stream: read(n) returns up to n bytes, and aclose() closes it."""
-
-    closed = 0
-
-    async def aclose(self):
-        _Stream.closed += 1
-
-
 class _Context:
     def __init__(self, response):
         self.response = response
@@ -267,6 +251,9 @@ class _Response:
     def __init__(self, status, body):
         self.status = status
         self.body = body
+        self.content = asyncio.StreamReader()
+        self.content.feed_data(body)
+        self.content.feed_eof()
 
     async def json(self):
         return json.loads(self.body)
@@ -275,7 +262,7 @@ class _Response:
         return self.body.decode()
 
 
-module("machine", Pin=Pin, WDT=WDT, SoftI2C=SoftI2C, reset=reset)
+module("machine", I2C=I2C, Pin=Pin, WDT=WDT, reset=reset)
 module("esp32", Partition=Partition, idf_heap_info=lambda kind: [(1000, 500, 400, 300)], HEAP_DATA=0, mcu_temperature=lambda: 40)
 module("network", WLAN=WLAN, STA_IF=WLAN.STA_IF, hostname=lambda *args: "picokvm")
 module("neopixel", NeoPixel=NeoPixel)
@@ -334,8 +321,9 @@ class TestCase(unittest.IsolatedAsyncioTestCase):
         WLAN.joined = None
         WLAN.scanned = []
         WLAN.rssi = -50
-        SoftI2C.writes.clear()
-        SoftI2C.replies.clear()
+        I2C.created.clear()
+        I2C.writes.clear()
+        I2C.replies.clear()
         for recorded in (ClientSession.served, ClientSession.requests, ClientSession.connections, ClientSession.received, ClientSession.sent):
             recorded.clear()
 

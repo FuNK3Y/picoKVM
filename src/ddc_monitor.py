@@ -1,6 +1,6 @@
 import asyncio
 import board
-from machine import Pin, SoftI2C
+from machine import I2C, Pin
 from device import Device
 
 
@@ -33,7 +33,7 @@ class DdcMonitor(Device):
         if sorted(inputs) != ["A", "B"] or not all(isinstance(value, int) for value in inputs.values()):
             raise ValueError("inputs: an MCCS value for A and for B")
         sda, scl = board.HDMI_DDC[hdmi]
-        self._i2c = SoftI2C(sda=Pin(sda), scl=Pin(scl), freq=freq)
+        self._i2c = I2C(hdmi - 1, sda=Pin(sda), scl=Pin(scl), freq=freq)  # A hardware controller per port, shared by the port's instances: the last freq holds
 
     @staticmethod
     def _checksum(start, data):

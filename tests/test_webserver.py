@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 import mocks
 import board
-from mocks import WLAN, ClientSession, Partition, SoftI2C, TestCase, image
+from mocks import I2C, WLAN, ClientSession, Partition, TestCase, image
 from config import Config
 from controller import Controller
+from ddc_monitor import DdcMonitor
 from metrics_provider import MetricsProvider
 from updater import Updater
 from webserver import WebServer
@@ -75,7 +76,7 @@ class WebServerTest(TestCase):
         return status, headers, content
 
     def upload(self, data, auth="secret", extra=""):
-        head = f"POST /api/update HTTP/1.1\r\nContent-Length: {len(data)}\r\n{extra}"
+        head = f"POST /api/firmware/install_file HTTP/1.1\r\nContent-Length: {len(data)}\r\n{extra}"
         return self.request(head + (credentials(auth) if auth else ""), data)
 
     async def test_page(self):
@@ -96,18 +97,18 @@ class WebServerTest(TestCase):
         self.assertIn("Content-Type: text/css", headers)
         self.assertIn(b"prefers-color-scheme: dark", content)
 
-    async def test_active_input(self):
-        status, _, content = await self.request("POST /api/active_input/B HTTP/1.1\r\n")
+    async def test_input(self):
+        status, _, content = await self.request("POST /api/input/switch/B HTTP/1.1\r\n")
         self.assertEqual(status, "HTTP/1.1 200 OK")
-        self.assertEqual(content, {"active_input": {"B": Config.inputs["B"]}, "switching": None, "error": None})
+        self.assertEqual(content, {"inputs": Config.inputs, "active": "B", "switching": None, "error": None})
         self.assertEqual(Config.devices[0].inputs, ["B"])
-        status, _, content = await self.request("GET /api/active_input HTTP/1.1\r\n")
-        self.assertEqual(content, {"active_input": {"B": Config.inputs["B"]}, "switching": None, "error": None})
+        status, _, content = await self.request("GET /api/input HTTP/1.1\r\n")
+        self.assertEqual(content, {"inputs": Config.inputs, "active": "B", "switching": None, "error": None})
 
     async def test_unknown(self):
         self.assertEqual((await self.request("GET /nowhere HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
         self.assertEqual((await self.request("GET /api/nowhere HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
-        self.assertEqual((await self.request("PUT /api/update HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
+        self.assertEqual((await self.request("PUT /api/firmware HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
         self.assertEqual((await self.request("garbage\r\n"))[0], "HTTP/1.1 400 Bad Request")
 
     async def test_events(self):
@@ -121,8 +122,9 @@ class WebServerTest(TestCase):
         head, _, body = writer.data.partition(b"\r\n\r\n")
         self.assertIn(b"Content-Type: text/event-stream", head)
         events = [json.loads(line[6:]) for line in body.split(b"\n\n") if line]
-        self.assertEqual([(list(event["active_input"]), event["switching"] and list(event["switching"])) for event in events], [(["A"], None), (["A"], ["B"]), (["B"], None)])
-        self.assertEqual((events[0]["rssi"], events[0]["update"]), (-50, None))
+        self.assertEqual([(event["input"]["active"], event["input"]["switching"]) for event in events], [("A", None), ("A", "B"), ("B", None)])
+        for name in ("input", "wifi", "firmware"):  # Each as its own GET gives it
+            self.assertEqual(events[-1][name], (await self.request(f"GET /api/{name} HTTP/1.1\r\n"))[2])
 
         self.server._EVENT_INTERVAL = 0.05  # The state is sent again while nothing changes
         self.server.controller._notify()  # Ends the current, longer wait
@@ -141,17 +143,17 @@ class WebServerTest(TestCase):
         self.assertEqual((await self.request("GET /api/events HTTP/1.1\r\n"))[0], "HTTP/1.1 503 Service Unavailable")
 
     async def test_paths(self):
-        self.assertEqual((await self.request("POST /api/active_input/B/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
-        self.assertEqual((await self.request("POST /api/active_input/ HTTP/1.1\r\n"))[2]["active_input"], {"A": Config.inputs["A"]})  # Toggles
-        self.assertEqual((await self.request("POST /api/active_input/C HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
-        self.assertEqual((await self.request("GET /api/active_input/A HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
-        self.assertEqual((await self.request("GET /api/status/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
+        self.assertEqual((await self.request("POST /api/input/switch/B/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
+        self.assertEqual((await self.request("POST /api/input/switch/ HTTP/1.1\r\n"))[2]["active"], "A")  # Toggles
+        self.assertEqual((await self.request("POST /api/input/switch/C HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
+        self.assertEqual((await self.request("GET /api/input/switch/A HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
+        self.assertEqual((await self.request("GET /api/wifi/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
 
     async def test_errors(self):
-        status, _, content = await self.request("POST /api/update HTTP/1.1\r\nAuthorization: Basic A\r\n")  # Not base64
+        status, _, content = await self.request("POST /api/firmware/install_file HTTP/1.1\r\nAuthorization: Basic A\r\n")  # Not base64
         self.assertEqual(status, "HTTP/1.1 401 Unauthorized")
         Config.devices[0].set_active_input = None  # Not callable: the switch fails
-        status, _, content = await self.request("POST /api/active_input/B HTTP/1.1\r\n")
+        status, _, content = await self.request("POST /api/input/switch/B HTTP/1.1\r\n")
         self.assertEqual(status, "HTTP/1.1 500 Internal Server Error")
         with patch.object(Updater, "install", side_effect=OSError("flash failure")):
             status, _, content = await self.upload(image("v2.0.0"))
@@ -221,38 +223,54 @@ class WebServerTest(TestCase):
         status, _, content = await self.upload(image("v2.0.0", chip=0))
         self.assertEqual(status, "HTTP/1.1 400 Bad Request")
         self.assertIn("ESP32-S3", content["message"])
-        status, _, _ = await self.request("POST /api/update HTTP/1.1\r\n" + credentials("secret"))
+        status, _, _ = await self.request("POST /api/firmware/install_file HTTP/1.1\r\n" + credentials("secret"))
         self.assertEqual(status, "HTTP/1.1 411 Length Required")
         self.assertEqual(self.restarts, 0)
 
-    async def test_status(self):
-        status, _, content = await self.request("GET /api/status HTTP/1.1\r\n")  # Open, as the main page
-        self.assertEqual((status, content), ("HTTP/1.1 200 OK", {"version": "v1.0.0", "last_update": None, "update": None, "rssi": -50}))
-        self.updater.latest = "v2.0.0"  # Found by the daily check
-        self.updater.status = "Updated from v0.9.0 to v1.0.0"
+    async def test_wifi(self):
+        status, _, content = await self.request("GET /api/wifi HTTP/1.1\r\n")  # Open, as the main page
+        self.assertEqual((status, content), ("HTTP/1.1 200 OK", {"rssi": -50}))
         WLAN.connected = False
-        _, _, content = await self.request("GET /api/status HTTP/1.1\r\n")
-        self.assertEqual((content["update"], content["last_update"], content["rssi"]), ("v2.0.0", "Updated from v0.9.0 to v1.0.0", None))
-        self.assertEqual((await self.request("GET /api/update HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")  # Merged into /api/status
+        self.assertEqual((await self.request("GET /api/wifi HTTP/1.1\r\n"))[2], {"rssi": None})
         WLAN.connected = True
         WLAN.rssi = OSError("not connected")  # Between a drop and isconnected() noticing it
-        self.assertIsNone((await self.request("GET /api/status HTTP/1.1\r\n"))[2]["rssi"])
+        self.assertEqual((await self.request("GET /api/wifi HTTP/1.1\r\n"))[2], {"rssi": None})
 
-    async def test_latest_release(self):
+    async def test_firmware(self):
+        async def firmware():
+            status, _, content = await self.request("GET /api/firmware HTTP/1.1\r\n")  # Open, as the main page
+            self.assertEqual(status, "HTTP/1.1 200 OK")
+            return content
+
+        self.assertEqual(await firmware(), {"version": "v1.0.0", "latest_release": None, "update_available": False, "last_update_result": None})
+        self.updater.latest = "v1.0.0"  # Found by the daily check
+        self.updater.last_update_result = "Updated from v0.9.0 to v1.0.0"
+        self.assertEqual(await firmware(), {"version": "v1.0.0", "latest_release": "v1.0.0", "update_available": False, "last_update_result": "Updated from v0.9.0 to v1.0.0"})
+        self.updater.latest = "v2.0.0"
+        content = await firmware()
+        self.assertEqual((content["latest_release"], content["update_available"]), ("v2.0.0", True))
+
+    async def test_check_for_update(self):
         from test_release import API, serve
 
         serve()
-        _, _, content = await self.request("GET /api/update/latest HTTP/1.1\r\n")
-        self.assertEqual(content, {"version": "v2.0.0", "newer": True})
-        self.assertEqual(self.updater.available_update, "v2.0.0")  # The main page tells it too
-        self.assertEqual((await self.request("POST /api/update/latest HTTP/1.1\r\n"))[0], "HTTP/1.1 401 Unauthorized")
-        status, _, content = await self.request("POST /api/update/latest HTTP/1.1\r\n" + credentials("secret"))
-        self.assertEqual(status, "HTTP/1.1 200 OK")
-        self.assertEqual(content["version"], "v2.0.0")
+        self.assertEqual((await self.request("POST /api/firmware/check_for_update HTTP/1.1\r\n"))[0], "HTTP/1.1 401 Unauthorized")
+        self.assertIsNone(self.updater.latest)
+        status, headers, content = await self.request("POST /api/firmware/check_for_update HTTP/1.1\r\n" + credentials("secret"))
+        self.assertEqual((status, headers, content), ("HTTP/1.1 204 No Content", ["Connection: close"], b""))
+        self.assertEqual(self.updater.latest, "v2.0.0")
         ClientSession.served[API] = (500, b"{}")
-        status, _, content = await self.request("GET /api/update/latest HTTP/1.1\r\n")
+        status, _, content = await self.request("POST /api/firmware/check_for_update HTTP/1.1\r\n" + credentials("secret"))
         self.assertEqual(status, "HTTP/1.1 502 Bad Gateway")
         self.assertIn("500", content["message"])
+
+    async def test_install_latest(self):
+        from test_release import serve
+
+        serve()
+        self.assertEqual((await self.request("POST /api/firmware/install_latest HTTP/1.1\r\n"))[0], "HTTP/1.1 401 Unauthorized")
+        status, _, content = await self.request("POST /api/firmware/install_latest HTTP/1.1\r\n" + credentials("secret"))
+        self.assertEqual((status, content["version"]), ("HTTP/1.1 200 OK", "v2.0.0"))
 
     def ddc(self, hdmi, auth="secret"):
         return self.request(f"GET /api/ddc/{hdmi} HTTP/1.1\r\n" + (credentials(auth) if auth else ""))
@@ -263,12 +281,18 @@ class WebServerTest(TestCase):
         sda = board.HDMI_DDC[2][0]
         status, _, content = await self.ddc(2, auth=None)  # Open, as the other reads
         self.assertEqual((status, content), ("HTTP/1.1 200 OK", {"name": None, "input": None, "inputs": None}))
-        SoftI2C.replies[(sda, 0x50)] = edid()
+        I2C.replies[(sda, 0x50)] = edid()
         _, _, content = await self.ddc(2)
         self.assertEqual(content, {"name": "DELL U2723QE", "input": None, "inputs": None})
-        SoftI2C.replies[(sda, 0x37)] = capabilities_reply(DELL)
+        I2C.replies[(sda, 0x37)] = capabilities_reply(DELL)
         _, _, content = await self.ddc(2)
         self.assertEqual(content, {"name": "DELL U2723QE", "input": 17, "inputs": [0x1B, 0x0F, 0x11, 0x12]})
+        I2C.created.clear()
+        Config.devices = [Device(), DdcMonitor(2, {"A": 15, "B": 17})]
+        self.assertEqual((await self.ddc(2))[2]["input"], 17)
+        self.assertEqual(I2C.created, [(1, *board.HDMI_DDC[2])])  # Through the configured monitor: its controller is not set up again
+        await self.ddc(1)  # No monitor configured there
+        self.assertEqual(I2C.created[1:], [(0, *board.HDMI_DDC[1])])
         for hdmi in (3, "x", ""):
             self.assertEqual((await self.ddc(hdmi))[0], "HTTP/1.1 404 Not Found")
 

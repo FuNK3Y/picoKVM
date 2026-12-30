@@ -11,7 +11,7 @@ class Config:
     inputs = {"A": {"color": "#FF8C00", "name": "PC1"}, "B": {"color": "#3DBDE7", "name": "PC2"}}  # Orange, blue
     led_idle_brightness = 0  # 0 turns the LEDs off after a switch; 0 < x <= 1 keeps the active input's color, dimmed
     admin_password = None  # When set, required as HTTP Basic credentials (any user name) by the settings and the API calls that change the device
-    update_repository = "FuNK3Y/picoKVM"  # GitHub repository whose latest release POST /api/update/latest installs
+    update_repository = "FuNK3Y/picoKVM"  # GitHub repository whose latest release POST /api/firmware/install_latest installs
     auto_update = False  # Installs a newer release of update_repository on its own, when the daily check finds one
     devices = []
     _settings = ("wireless_network", "inputs", "led_idle_brightness", "admin_password", "update_repository", "auto_update")  # Others in config.json are ignored

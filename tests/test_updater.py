@@ -89,7 +89,7 @@ class TrialTest(TestCase):
         await asyncio.sleep(2.5)
         self.assertEqual(Partition.marked_valid, 1)
         self.assertFalse(os.path.exists("update.json"))
-        self.assertEqual(updater.status, "Updated from v1.0.0 to v2.0.0")
+        self.assertEqual(updater.last_update_result, "Updated from v1.0.0 to v2.0.0")
         self.assertGreaterEqual(WDT.instances[0].feeds, 2)
         task.cancel()
 
@@ -116,7 +116,7 @@ class TrialTest(TestCase):
         await self.install_and_boot()
         Partition.boot("ota_0")  # The bootloader went back to the previous firmware
         updater = Updater()
-        self.assertEqual(updater.status, "Update to v2.0.0 failed, rolled back to v1.0.0")
+        self.assertEqual(updater.last_update_result, "Update to v2.0.0 failed, rolled back to v1.0.0")
         self.assertFalse(os.path.exists("update.json"))
         self.assertEqual(len(WDT.instances), 1)  # Only the trial's
 

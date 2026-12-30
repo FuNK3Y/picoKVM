@@ -16,7 +16,10 @@ class Request:
         self.reader = reader
         self.writer = writer
         self.headers = headers
-        self.argument = argument  # The <input> of /api/active_input/<input>, the <hdmi> of /api/ddc/<hdmi>
+        self.argument = argument  # The <input> of /api/input/switch/<input>, the <hdmi> of /api/ddc/<hdmi>
+
+
+OPEN, ADMIN = False, True  # Whether a route requires admin_password, when set
 
 
 class WebServer:
@@ -30,24 +33,24 @@ class WebServer:
         self.updater = updater
         self._single_page_content = index_html.content.replace("{{hostname}}", Config.wireless_network["hostname"])
         self._routes = {
-            ("GET", "/"): self.single_page,
-            ("GET", "/config"): self.config_page,
-            ("GET", "/style.css"): self.stylesheet,
-            ("GET", "/metrics"): self.metrics,
-            ("GET", "/api/active_input"): self.get_active_input,
-            ("POST", "/api/active_input"): self.set_active_input,  # Toggles
-            ("POST", "/api/active_input/<input>"): self.set_active_input,
-            ("GET", "/api/events"): self.events,
-            ("GET", "/api/status"): self.get_status,
-            ("GET", "/api/config"): self.get_config,
-            ("POST", "/api/config"): self.set_config,
-            ("POST", "/api/update"): self.upload_update,
-            ("GET", "/api/update/latest"): self.get_latest_release,
-            ("POST", "/api/update/latest"): self.install_latest_release,
-            ("GET", "/api/ddc/<hdmi>"): self.read_ddc,
+            ("GET", "/"): (self.single_page, OPEN),
+            ("GET", "/config"): (self.config_page, ADMIN),
+            ("GET", "/style.css"): (self.stylesheet, OPEN),
+            ("GET", "/metrics"): (self.metrics, OPEN),
+            ("GET", "/api/input"): (self.get_input, OPEN),
+            ("POST", "/api/input/switch"): (self.switch_input, OPEN),  # Toggles
+            ("POST", "/api/input/switch/<input>"): (self.switch_input, OPEN),
+            ("GET", "/api/wifi"): (self.get_wifi, OPEN),
+            ("GET", "/api/firmware"): (self.get_firmware, OPEN),
+            ("POST", "/api/firmware/check_for_update"): (self.check_for_update, ADMIN),
+            ("POST", "/api/firmware/install_latest"): (self.install_latest, ADMIN),
+            ("POST", "/api/firmware/install_file"): (self.install_file, ADMIN),
+            ("GET", "/api/events"): (self.events, OPEN),
+            ("GET", "/api/config"): (self.get_config, ADMIN),
+            ("POST", "/api/config"): (self.set_config, ADMIN),
+            ("GET", "/api/ddc/<hdmi>"): (self.read_ddc, OPEN),
         }
         self._event_streams = 0
-        self._protected = {("GET", "/config"), ("GET", "/api/config"), ("POST", "/api/config"), ("POST", "/api/update"), ("POST", "/api/update/latest")}  # Require admin_password, when set
 
     async def handle_client(self, reader, writer):
         try:
@@ -78,19 +81,19 @@ class WebServer:
             return
         path = path.rstrip("/") or "/"
         argument = None
-        if path.startswith("/api/active_input/"):
-            argument = path[len("/api/active_input/") :]
-            path = "/api/active_input/<input>" if argument in ("A", "B") else None
+        if path.startswith("/api/input/switch/"):
+            argument = path[len("/api/input/switch/") :]
+            path = "/api/input/switch/<input>" if argument in ("A", "B") else None
         elif path.startswith("/api/ddc/"):
             argument = path[len("/api/ddc/") :]
             path = "/api/ddc/<hdmi>" if argument in [str(hdmi) for hdmi in board.HDMI_DDC] else None
-        handler = self._routes.get((method, path))
+        handler, admin = self._routes.get((method, path), (None, OPEN))
         if handler is None:
             if any(route_path == path for _, route_path in self._routes):
                 self.error(writer, "405 Method Not Allowed", "Method Not Allowed")
             else:
                 self.error(writer, "404 Not Found", "404 Not Found")
-        elif (method, path) not in self._protected or self.authorized(writer, headers):
+        elif not admin or self.authorized(writer, headers):
             await handler(Request(reader, writer, headers, argument))
 
     def write_response(self, writer, status_code, content, content_type="application/json", headers={}):
@@ -119,6 +122,14 @@ class WebServer:
             return False
         return True
 
+    def content_length(self, request):
+        """The size of the request's body; without one, answers the request and returns None."""
+        try:
+            return int(request.headers["content-length"])
+        except (KeyError, ValueError):
+            self.error(request.writer, "411 Length Required", "Content-Length required")
+            return None
+
     async def single_page(self, request):
         self.write_response(request.writer, "200 OK", self._single_page_content, "text/html")
 
@@ -131,24 +142,26 @@ class WebServer:
     async def metrics(self, request):
         self.write_response(request.writer, "200 OK", self.metrics_provider.metrics(), "text/plain")
 
-    def status(self):
-        """The firmware version, how the last update went (or None), the version of a newer release found by the last
-        check (or None), and the Wi-Fi signal (dBm, None while not connected)."""
+    def wifi(self):
+        """The Wi-Fi signal (dBm, None while not connected)."""
         wlan = network.WLAN(network.STA_IF)
         try:
             rssi = wlan.status("rssi") if wlan.isconnected() else None
         except OSError:
             rssi = None
-        return {"version": self.updater.version, "last_update": self.updater.status, "update": self.updater.available_update, "rssi": rssi}
+        return {"rssi": rssi}
 
-    async def get_status(self, request):
-        self.json_response(request.writer, "200 OK", self.status())
+    async def get_wifi(self, request):
+        self.json_response(request.writer, "200 OK", self.wifi())
 
-    async def get_active_input(self, request):
+    async def get_firmware(self, request):
+        self.json_response(request.writer, "200 OK", self.updater.state())
+
+    async def get_input(self, request):
         self.json_response(request.writer, "200 OK", self.controller.state())
 
     async def events(self, request):
-        """Server-sent events: the controller's state, on every change, with status() (sent again every _EVENT_INTERVAL)."""
+        """Server-sent events: what GET /api/input, /api/wifi and /api/firmware give, on every change of the input and every _EVENT_INTERVAL."""
         if self._event_streams >= self._MAX_EVENT_STREAMS:
             self.error(request.writer, "503 Service Unavailable", "Too many open pages")
             return
@@ -158,8 +171,7 @@ class WebServer:
             writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
             while True:
                 changed = self.controller.changed  # Before sending the state, not to miss a change in between
-                state = self.controller.state()
-                state.update(self.status())
+                state = {"input": self.controller.state(), "wifi": self.wifi(), "firmware": self.updater.state()}
                 writer.write(f"data: {json.dumps(state)}\n\n")
                 await writer.drain()
                 try:
@@ -171,22 +183,20 @@ class WebServer:
         finally:
             self._event_streams -= 1
 
-    async def set_active_input(self, request):
+    async def switch_input(self, request):
         try:
             await self.controller.set_active_input(request.argument)
         except Exception as e:
             self.error(request.writer, "500 Internal Server Error", str(e))
         else:
-            await self.get_active_input(request)
+            await self.get_input(request)
 
     async def get_config(self, request):
         self.json_response(request.writer, "200 OK", Config.public())
 
     async def set_config(self, request):
-        try:
-            size = int(request.headers["content-length"])
-        except (KeyError, ValueError):
-            self.error(request.writer, "411 Length Required", "Content-Length required")
+        size = self.content_length(request)
+        if size is None:
             return
         if size > self._MAX_CONFIG_SIZE:
             self.error(request.writer, "413 Content Too Large", f"At most {self._MAX_CONFIG_SIZE} bytes")
@@ -203,27 +213,27 @@ class WebServer:
         if restart:  # The Wi-Fi settings only apply at start-up
             asyncio.create_task(self.updater.restart())
 
-    async def upload_update(self, request):
-        try:
-            size = int(request.headers["content-length"])
-        except (KeyError, ValueError):
-            self.error(request.writer, "411 Length Required", "Content-Length required")
+    async def install_file(self, request):
+        """Installs the application image (firmware-ota.bin) sent as the request's body."""
+        size = self.content_length(request)
+        if size is None:
             return
         if request.headers.get("expect", "").lower() == "100-continue":  # curl asks before sending a large body
             request.writer.write("HTTP/1.1 100 Continue\r\n\r\n")
             await request.writer.drain()
         await self.install_update(request.writer, lambda: self.updater.install(request.reader.read, size))
 
-    async def get_latest_release(self, request):
-        """Looks up the latest release now: its version, and whether it is newer than the running firmware."""
+    async def check_for_update(self, request):
+        """Looks up the latest release now, for GET /api/firmware to tell."""
         try:
-            latest = (await self.updater.check(Config.update_repository))["version"]
+            await self.updater.check(Config.update_repository)
         except Exception as e:
             self.error(request.writer, "502 Bad Gateway", str(e))
         else:
-            self.json_response(request.writer, "200 OK", {"version": latest, "newer": self.updater.newer(latest)})
+            request.writer.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
 
-    async def install_latest_release(self, request):
+    async def install_latest(self, request):
+        """Downloads the latest release and installs it."""
         async def install():
             return await self.updater.install_release(await self.updater.check(Config.update_repository))
 
@@ -246,7 +256,10 @@ class WebServer:
 
         Each is null when the monitor does not tell it (or not reliably).
         """
-        monitor = DdcMonitor(int(request.argument), {"A": 0, "B": 0})
+        hdmi = int(request.argument)
+        monitor = next((device for device in Config.devices if isinstance(device, DdcMonitor) and device.hdmi == hdmi), None)
+        if monitor is None:  # Not configured yet. Otherwise not a second one, which would set the port's I2C controller up again
+            monitor = DdcMonitor(hdmi, {"A": 0, "B": 0})
         result = {"name": None, "input": None, "inputs": None}
         async with self.controller.lock:  # Not while a switch drives the same lines
             try:

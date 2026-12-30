@@ -58,20 +58,24 @@ content = r"""<!DOCTYPE html>
         }
     </style>
     <script>
-        function show(state) {
-            const [input, settings] = Object.entries(state.switching || state.active_input)[0];
+        function showInput(state) {
+            const settings = state.inputs[state.switching || state.active];
             const button = document.querySelector('.api-button');
             button.innerText = (state.switching ? 'Switching to ' : 'Active input: ') + settings.name;
             button.style.backgroundColor = settings.color;
             button.classList.toggle('switching', !!state.switching);
             document.querySelector('#error').innerText = state.error ? 'Switch failed: ' + state.error : '';
-            if ('update' in state) { // From the events, not from a switch's answer
-                const signal = document.querySelector('.corner .signal');
-                signal.title = 'Wi-Fi signal: ' + showSignal(signal, state.rssi);
-                const update = document.querySelector('#update');
-                update.hidden = !state.update;
-                update.title = update.ariaLabel = 'Update ' + state.update + ' available';
-            }
+        }
+
+        function showWifi(wifi) {
+            const signal = document.querySelector('.corner .signal');
+            signal.title = 'Wi-Fi signal: ' + showSignal(signal, wifi.rssi);
+        }
+
+        function showFirmware(firmware) {
+            const update = document.querySelector('#update');
+            update.hidden = !firmware.update_available;
+            update.title = update.ariaLabel = 'Update ' + firmware.latest_release + ' available';
         }
 
         // Lights the bars of a .signal for a Wi-Fi signal in dBm (null: not connected); returns it in words
@@ -86,7 +90,12 @@ content = r"""<!DOCTYPE html>
         // The state comes from the device as it changes, whoever switches (this page, another one, the button)
         function listen() {
             const events = new EventSource('/api/events');
-            events.onmessage = event => show(JSON.parse(event.data));
+            events.onmessage = event => {
+                const data = JSON.parse(event.data);
+                showInput(data.input);
+                showWifi(data.wifi);
+                showFirmware(data.firmware);
+            };
             events.onerror = () => {
                 document.querySelector('.api-button').innerText = 'Reconnecting...';
                 if (events.readyState === EventSource.CLOSED) // Refused (too many open pages): the browser gives up
@@ -95,10 +104,10 @@ content = r"""<!DOCTYPE html>
         }
 
         async function toggle() {
-            const response = await fetch('/api/active_input/', { method: 'POST' });
+            const response = await fetch('/api/input/switch', { method: 'POST' });
             const data = await response.json();
             if (response.ok)
-                show(data);
+                showInput(data);
             else
                 document.querySelector('#error').innerText = 'Switch failed: ' + data.message;
         }
