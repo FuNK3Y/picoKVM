@@ -50,7 +50,7 @@ class ControllerTest(TestCase):
 
     async def test_state(self):
         controller = Controller()
-        self.assertEqual(controller.state(), {"active_input": {"A": Config.inputs["A"]}, "switching": None, "error": None})
+        self.assertEqual(controller.state(), {"inputs": Config.inputs, "active": "A", "switching": None, "error": None})
         states = []
 
         async def watch():
@@ -63,8 +63,8 @@ class ControllerTest(TestCase):
         await asyncio.sleep(0)
         await controller.set_active_input("B")
         await asyncio.sleep(0)
-        self.assertEqual(states[0]["switching"], {"B": Config.inputs["B"]})
-        self.assertEqual(states[-1], {"active_input": {"B": Config.inputs["B"]}, "switching": None, "error": None})
+        self.assertEqual((states[0]["active"], states[0]["switching"]), ("A", "B"))
+        self.assertEqual(states[-1], {"inputs": Config.inputs, "active": "B", "switching": None, "error": None})
         Config.devices = [Device(fail=2)]
         with self.assertRaises(OSError):
             await controller.set_active_input("A")

@@ -27,12 +27,8 @@ class Controller:
         return "A" if self._usb_select.value() == 0 else "B"
 
     def state(self):
-        input = self.selected_input
-        return {
-            "active_input": {input: Config.inputs[input]},
-            "switching": {self.switching: Config.inputs[self.switching]} if self.switching else None,
-            "error": self.error,
-        }
+        """The inputs' names and colors, the active one, the one being switched to (or None), and why the last switch failed (or None)."""
+        return {"inputs": Config.inputs, "active": self.selected_input, "switching": self.switching, "error": self.error}
 
     def _notify(self):
         changed, self.changed = self.changed, asyncio.Event()

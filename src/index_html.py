@@ -59,7 +59,7 @@ content = r"""<!DOCTYPE html>
     </style>
     <script>
         function showInput(state) {
-            const [input, settings] = Object.entries(state.switching || state.active_input)[0];
+            const settings = state.inputs[state.switching || state.active];
             const button = document.querySelector('.api-button');
             button.innerText = (state.switching ? 'Switching to ' : 'Active input: ') + settings.name;
             button.style.backgroundColor = settings.color;

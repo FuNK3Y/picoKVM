@@ -70,7 +70,7 @@ A `GenericDevice` sends an HTTP request for each input: another monitor's API (e
 Switch with the button, the web page at `http://picokvm.local` (it follows the KVM whoever switches it), or the API:
 ```sh
 curl -X POST http://picokvm.local/api/input/switch/A   # or B; without the input, toggles
-curl http://picokvm.local/api/input                    # active input, switching, last error
+curl http://picokvm.local/api/input                    # the inputs' names and colors, active input, input being switched to, last error
 curl http://picokvm.local/api/wifi                     # Wi-Fi signal (dBm)
 curl http://picokvm.local/api/firmware                 # version, latest release (null until looked up), whether it is newer, how the last update went (until the next restart)
 curl http://picokvm.local/api/events                   # the three above, as server-sent events: {"input": ..., "wifi": ..., "firmware": ...}
