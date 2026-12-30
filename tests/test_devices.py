@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from mocks import ClientSession, SoftI2C, TestCase  # First: puts src/ on sys.path
+from mocks import I2C, ClientSession, TestCase  # First: puts src/ on sys.path
 import board
 from ddc_monitor import DdcMonitor
 from device import Device
@@ -53,10 +53,10 @@ class GenericDeviceTest(TestCase):
 class DdcMonitorTest(TestCase):
     async def test_powers_on_first(self):
         await DdcMonitor(hdmi=1, inputs={"A": 15, "B": 17}, power_on=True, power_on_delay=0).set_active_input("A")
-        self.assertEqual([message[3] for _, _, message in SoftI2C.writes], [0xD6, 0x60])
+        self.assertEqual([message[3] for _, _, message in I2C.writes], [0xD6, 0x60])
 
     async def test_no_monitor(self):
-        with patch.object(SoftI2C, "writeto", side_effect=OSError("ENODEV")):
+        with patch.object(I2C, "writeto", side_effect=OSError("ENODEV")):
             with self.assertRaisesRegex(OSError, "monitor on HDMI 1 failed"):
                 await DdcMonitor(hdmi=1, inputs={"A": 15, "B": 17}).set_active_input("A")
 
@@ -108,20 +108,20 @@ class DdcMonitorReadTest(TestCase):
         self.sda = board.HDMI_DDC[1][0]
 
     async def test_reads_the_input(self):
-        SoftI2C.replies[(self.sda, 0x37)] = vcp_reply(0x60, 0x0311)  # A high byte some monitors add
+        I2C.replies[(self.sda, 0x37)] = vcp_reply(0x60, 0x0311)  # A high byte some monitors add
         self.assertEqual(await self.monitor.get_input(), 17)
-        self.assertEqual(SoftI2C.writes[0], (self.sda, 0x37, bytes([0x51, 0x82, 0x01, 0x60, 0x6E ^ 0x51 ^ 0x82 ^ 0x01 ^ 0x60])))
-        self.assertEqual(len(SoftI2C.writes), 2)  # Read twice, to agree
+        self.assertEqual(I2C.writes[0], (self.sda, 0x37, bytes([0x51, 0x82, 0x01, 0x60, 0x6E ^ 0x51 ^ 0x82 ^ 0x01 ^ 0x60])))
+        self.assertEqual(len(I2C.writes), 2)  # Read twice, to agree
 
     async def test_input_read_until_two_agree(self):
         replies = [vcp_reply(0x60, 15), b"\x00" * 11, vcp_reply(0x60, 17), vcp_reply(0x60, 17)]
-        SoftI2C.replies[(self.sda, 0x37)] = lambda request: replies.pop(0)
+        I2C.replies[(self.sda, 0x37)] = lambda request: replies.pop(0)
         self.assertEqual(await self.monitor.get_input(), 17)
         values = iter([15, 17] * 2)
-        SoftI2C.replies[(self.sda, 0x37)] = lambda request: vcp_reply(0x60, next(values))
+        I2C.replies[(self.sda, 0x37)] = lambda request: vcp_reply(0x60, next(values))
         with self.assertRaisesRegex(OSError, "changing values"):
             await self.monitor.get_input()
-        SoftI2C.replies[(self.sda, 0x37)] = b"\x00" * 11
+        I2C.replies[(self.sda, 0x37)] = b"\x00" * 11
         with self.assertRaisesRegex(OSError, "no valid reply"):
             await self.monitor.get_input()
 
@@ -132,15 +132,15 @@ class DdcMonitorReadTest(TestCase):
             (bytes([0x6E, 0x80, 0xBE]) + bytes(8), "no valid reply"),  # Null message: busy
             (vcp_reply(0x60, 0, result=0x01), "does not support VCP 0x60"),
         ):
-            SoftI2C.replies[(self.sda, 0x37)] = reply
+            I2C.replies[(self.sda, 0x37)] = reply
             with self.assertRaisesRegex(OSError, message):
                 await self.monitor.get_vcp(0x60)
-        del SoftI2C.replies[(self.sda, 0x37)]
+        del I2C.replies[(self.sda, 0x37)]
         with self.assertRaisesRegex(OSError, "read from the monitor on HDMI 1 failed"):
             await self.monitor.get_vcp(0x60)
 
     async def test_inputs(self):
-        SoftI2C.replies[(self.sda, 0x37)] = capabilities_reply(DELL)
+        I2C.replies[(self.sda, 0x37)] = capabilities_reply(DELL)
         self.assertEqual(await self.monitor.get_capabilities(), DELL.decode())
         self.assertEqual(await self.monitor.get_inputs(), [0x1B, 0x0F, 0x11, 0x12])
         for capabilities, inputs in (
@@ -151,33 +151,33 @@ class DdcMonitorReadTest(TestCase):
             (b"(vcp(10 60", None),  # Cut short
             (b"(vcp(10 60(0F 11", [0x0F, 0x11]),
         ):
-            SoftI2C.replies[(self.sda, 0x37)] = capabilities_reply(capabilities)
+            I2C.replies[(self.sda, 0x37)] = capabilities_reply(capabilities)
             self.assertEqual(await self.monitor.get_inputs(), inputs, capabilities)
 
     async def test_capabilities_garbage(self):
         good = capabilities_reply(DELL)
         replies = [b"\x6e\x80\xbe" + b"\x00" * 35]  # Busy once: retried
-        SoftI2C.replies[(self.sda, 0x37)] = lambda request: replies.pop(0) if replies else good(request)
+        I2C.replies[(self.sda, 0x37)] = lambda request: replies.pop(0) if replies else good(request)
         self.assertEqual(await self.monitor.get_inputs(), [0x1B, 0x0F, 0x11, 0x12])
-        SoftI2C.replies[(self.sda, 0x37)] = lambda request: good(request)[:-5] + b"\x00" * 5  # Bad checksum
+        I2C.replies[(self.sda, 0x37)] = lambda request: good(request)[:-5] + b"\x00" * 5  # Bad checksum
         with self.assertRaisesRegex(OSError, "invalid capabilities"):
             await self.monitor.get_capabilities()
-        SoftI2C.replies[(self.sda, 0x37)] = capabilities_reply(b"x" * 5000)  # Never ends
+        I2C.replies[(self.sda, 0x37)] = capabilities_reply(b"x" * 5000)  # Never ends
         self.assertEqual(len(await self.monitor.get_capabilities()), 1024)
-        del SoftI2C.replies[(self.sda, 0x37)]
+        del I2C.replies[(self.sda, 0x37)]
         with self.assertRaises(OSError):
             await self.monitor.get_inputs()
 
     def test_name(self):
-        SoftI2C.replies[(self.sda, 0x50)] = edid()
+        I2C.replies[(self.sda, 0x50)] = edid()
         self.assertEqual(self.monitor.read_name(), "DELL U2723QE")
-        self.assertIn((self.sda, 0x50, b"\x00"), SoftI2C.writes)
-        SoftI2C.replies[(self.sda, 0x50)] = edid(name=None)
+        self.assertIn((self.sda, 0x50, b"\x00"), I2C.writes)
+        I2C.replies[(self.sda, 0x50)] = edid(name=None)
         self.assertEqual(self.monitor.read_name(), "DEL monitor")
-        SoftI2C.replies[(self.sda, 0x50)] = edid()[:127] + b"\x00"
+        I2C.replies[(self.sda, 0x50)] = edid()[:127] + b"\x00"
         with self.assertRaisesRegex(OSError, "invalid EDID"):
             self.monitor.read_name()
-        del SoftI2C.replies[(self.sda, 0x50)]
+        del I2C.replies[(self.sda, 0x50)]
         with self.assertRaisesRegex(OSError, "No monitor answers on HDMI 1"):
             self.monitor.read_name()
 

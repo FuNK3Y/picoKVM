@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 import mocks
 import board
-from mocks import WLAN, ClientSession, Partition, SoftI2C, TestCase, image
+from mocks import I2C, WLAN, ClientSession, Partition, TestCase, image
 from config import Config
 from controller import Controller
+from ddc_monitor import DdcMonitor
 from metrics_provider import MetricsProvider
 from updater import Updater
 from webserver import WebServer
@@ -280,12 +281,18 @@ class WebServerTest(TestCase):
         sda = board.HDMI_DDC[2][0]
         status, _, content = await self.ddc(2, auth=None)  # Open, as the other reads
         self.assertEqual((status, content), ("HTTP/1.1 200 OK", {"name": None, "input": None, "inputs": None}))
-        SoftI2C.replies[(sda, 0x50)] = edid()
+        I2C.replies[(sda, 0x50)] = edid()
         _, _, content = await self.ddc(2)
         self.assertEqual(content, {"name": "DELL U2723QE", "input": None, "inputs": None})
-        SoftI2C.replies[(sda, 0x37)] = capabilities_reply(DELL)
+        I2C.replies[(sda, 0x37)] = capabilities_reply(DELL)
         _, _, content = await self.ddc(2)
         self.assertEqual(content, {"name": "DELL U2723QE", "input": 17, "inputs": [0x1B, 0x0F, 0x11, 0x12]})
+        I2C.created.clear()
+        Config.devices = [Device(), DdcMonitor(2, {"A": 15, "B": 17})]
+        self.assertEqual((await self.ddc(2))[2]["input"], 17)
+        self.assertEqual(I2C.created, [(1, *board.HDMI_DDC[2])])  # Through the configured monitor: its controller is not set up again
+        await self.ddc(1)  # No monitor configured there
+        self.assertEqual(I2C.created[1:], [(0, *board.HDMI_DDC[1])])
         for hdmi in (3, "x", ""):
             self.assertEqual((await self.ddc(hdmi))[0], "HTTP/1.1 404 Not Found")
 

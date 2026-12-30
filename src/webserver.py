@@ -256,7 +256,10 @@ class WebServer:
 
         Each is null when the monitor does not tell it (or not reliably).
         """
-        monitor = DdcMonitor(int(request.argument), {"A": 0, "B": 0})
+        hdmi = int(request.argument)
+        monitor = next((device for device in Config.devices if isinstance(device, DdcMonitor) and device.hdmi == hdmi), None)
+        if monitor is None:  # Not configured yet. Otherwise not a second one, which would set the port's I2C controller up again
+            monitor = DdcMonitor(hdmi, {"A": 0, "B": 0})
         result = {"name": None, "input": None, "inputs": None}
         async with self.controller.lock:  # Not while a switch drives the same lines
             try:

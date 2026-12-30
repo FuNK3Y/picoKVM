@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from mocks import SoftI2C, TestCase
+from mocks import I2C, TestCase
 import board
 from config import Config
 from ddc_monitor import DdcMonitor
@@ -153,7 +153,7 @@ class ApplyTest(TestCase):
 class DdcMonitorTest(TestCase):
     async def test_switches_through_its_hdmi_port(self):
         await DdcMonitor(hdmi=2, inputs={"A": 15, "B": 17}).set_active_input("B")
-        sda, address, message = SoftI2C.writes[0]
+        sda, address, message = I2C.writes[0]
         self.assertEqual((sda, address), (board.HDMI_DDC[2][0], 0x37))
         self.assertEqual(message[:6], bytes([0x51, 0x84, 0x03, 0x60, 0x00, 17]))
 
