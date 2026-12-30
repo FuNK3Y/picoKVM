@@ -213,18 +213,11 @@ class ClientSession:
         pass
 
     def get(self, url):
-        status, body = ClientSession.served[url][:2]
+        """Follows one redirect, as aiohttp 0.0.10."""
+        status, body, *headers = ClientSession.served[url]
+        if 301 <= status <= 303 and headers:
+            status, body = ClientSession.served[headers[0]["Location"]][:2]
         return _Context(_Response(status, body))
-
-    async def request_raw(self, method, url, headers={}):
-        """The response as it comes from the socket: status line, headers, body."""
-        ClientSession.requests.append((method, url, {"headers": dict(headers)}))
-        status, body, *response_headers = ClientSession.served[url]
-        response_headers = "".join(f"{name}: {value}\r\n" for name, value in (response_headers[0] if response_headers else {}).items())
-        stream = _Stream()
-        stream.feed_data(f"HTTP/1.0 {status} Status\r\n{response_headers}\r\n".encode() + body)
-        stream.feed_eof()
-        return stream
 
     def request(self, method, url, **kwargs):
         ClientSession.requests.append((method, url, kwargs))
@@ -243,15 +236,6 @@ class _WebSocket:
         ClientSession.sent.append(message)
 
 
-class _Stream(asyncio.StreamReader):
-    """MicroPython's asyncio stream: read(n) returns up to n bytes, and aclose() closes it."""
-
-    closed = 0
-
-    async def aclose(self):
-        _Stream.closed += 1
-
-
 class _Context:
     def __init__(self, response):
         self.response = response
@@ -267,6 +251,9 @@ class _Response:
     def __init__(self, status, body):
         self.status = status
         self.body = body
+        self.content = asyncio.StreamReader()
+        self.content.feed_data(body)
+        self.content.feed_eof()
 
     async def json(self):
         return json.loads(self.body)
