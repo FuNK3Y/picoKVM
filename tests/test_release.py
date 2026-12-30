@@ -99,12 +99,12 @@ class CheckTest(TestCase):
     async def test_check(self):
         serve()
         updater = Updater()
-        self.assertIsNone(updater.available_update)
+        self.assertFalse(updater.update_available)
         self.assertEqual((await updater.check("owner/repo"))["version"], "v2.0.0")
-        self.assertEqual((updater.latest, updater.available_update), ("v2.0.0", "v2.0.0"))
+        self.assertEqual((updater.latest, updater.update_available), ("v2.0.0", True))
         serve(tag="v1.0.0")
         await updater.check("owner/repo")
-        self.assertEqual((updater.latest, updater.available_update), ("v1.0.0", None))
+        self.assertEqual((updater.latest, updater.update_available), ("v1.0.0", False))
 
     async def test_watch(self):
         updater = Updater()
@@ -117,10 +117,10 @@ class CheckTest(TestCase):
         self.assertIsNone(updater.latest)
         serve()
         await asyncio.sleep(0.1)
-        self.assertEqual(updater.available_update, "v2.0.0")
+        self.assertEqual((updater.latest, updater.update_available), ("v2.0.0", True))
         serve(tag="v1.0.0")
         await asyncio.sleep(0.25)  # The next day
-        self.assertIsNone(updater.available_update)
+        self.assertFalse(updater.update_available)
         self.assertIsNone(Partition.booted)  # Found, not installed
         task.cancel()
 

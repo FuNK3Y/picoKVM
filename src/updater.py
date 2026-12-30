@@ -34,7 +34,7 @@ class Updater:
 
     def __init__(self):
         self.version = self.image_version(self._read_header(Partition(Partition.RUNNING)))
-        self.status = None  # Outcome of the last update, for the API
+        self.last_update_result = None  # In words, for the API
         self.latest = None  # Version of the latest release, as last looked up
         self._trial = None
         self._watchdog = None
@@ -47,8 +47,8 @@ class Updater:
             self._trial = state
             self._watchdog = machine.WDT(timeout=self._WATCHDOG_TIMEOUT)  # From here, a hang or a crash rolls the update back
         else:  # The bootloader rolled the update back
-            self.status = f"Update to {state.get('to')} failed, rolled back to {self.version}"
-            print(self.status)
+            self.last_update_result = f"Update to {state.get('to')} failed, rolled back to {self.version}"
+            print(self.last_update_result)
             os.remove(self._STATE_FILE)
 
     @staticmethod
@@ -128,9 +128,19 @@ class Updater:
         return release > running
 
     @property
-    def available_update(self):
-        """Version of the newer release found by the last check, or None."""
-        return self.latest if self.latest and self.newer(self.latest) else None
+    def update_available(self):
+        """Whether the last check found a release newer than the running firmware."""
+        return self.latest is not None and self.newer(self.latest)
+
+    def state(self):
+        """The running version, the latest release found by the last check (None before one), whether it is newer than
+        the running version, and how the last update went (None once restarted since)."""
+        return {
+            "version": self.version,
+            "latest_release": self.latest,
+            "update_available": self.update_available,
+            "last_update_result": self.last_update_result,
+        }
 
     async def check(self, repository):
         """Looks up the latest release of repository (see latest_release()), and keeps its version."""
@@ -238,8 +248,8 @@ class Updater:
             await asyncio.sleep(1)
         Partition.mark_app_valid_cancel_rollback()
         os.remove(self._STATE_FILE)
-        self.status = f"Updated from {self._trial.get('from')} to {self.version}"
-        print(self.status)
+        self.last_update_result = f"Updated from {self._trial.get('from')} to {self.version}"
+        print(self.last_update_result)
         self._trial = None
         while True:  # The watchdog cannot be stopped
             self._watchdog.feed()

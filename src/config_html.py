@@ -290,6 +290,15 @@ content = r"""<!DOCTYPE html>
             return level ? rssi + ' dBm (' + words + ')' : words;
         }
 
+        // Calls the device, and returns its JSON answer (null when it has none); throws its message when it refuses
+        async function api(path, options) {
+            const response = await fetch(path, options);
+            const data = response.status === 204 ? null : await response.json();
+            if (!response.ok)
+                throw new Error(data.message);
+            return data;
+        }
+
         function showBrightness() {
             $('brightness_value').innerText = Math.round($('brightness').value * 100) + '%';
         }
@@ -322,12 +331,7 @@ content = r"""<!DOCTYPE html>
         function readMonitor(hdmi, refresh) {
             if (!refresh && readings[hdmi])
                 return readings[hdmi];
-            const read = fetch('/api/ddc/' + hdmi).then(async response => {
-                const result = await response.json();
-                if (!response.ok)
-                    throw new Error(result.message);
-                return result;
-            }).catch(error => ({ error: error.message })).then(result => {
+            const read = api('/api/ddc/' + hdmi).catch(error => ({ error: error.message })).then(result => {
                 if (readings[hdmi] === read) // Not an older read, finishing after a refresh
                     readings[hdmi] = result;
             });
@@ -457,10 +461,11 @@ content = r"""<!DOCTYPE html>
         }
 
         async function load() {
-            const response = await fetch('/api/config');
-            const settings = await response.json();
-            if (!response.ok) {
-                $('save-message').innerText = settings.message;
+            let settings;
+            try {
+                settings = await api('/api/config');
+            } catch (e) {
+                $('save-message').innerText = 'Settings not loaded: ' + e.message;
                 $('save').disabled = true;
                 return;
             }
@@ -511,23 +516,20 @@ content = r"""<!DOCTYPE html>
             $('save').disabled = true;
             message.innerText = 'Saving...';
             try {
-                const response = await fetch('/api/config', { method: 'POST', body: JSON.stringify(settings) });
-                const data = await response.json();
+                const data = await api('/api/config', { method: 'POST', body: JSON.stringify(settings) });
                 message.innerText = data.message;
-                if (response.ok && data.restart) {
+                if (data.restart) {
                     const host = settings.wireless_network.hostname;
                     message.innerText = 'Saved. Restarting: the device will be back at http://' + host + '.local';
                     return;
                 }
-                if (response.ok) {
-                    repository = settings.update_repository;
-                    showStatus(true); // A new repository forgets the release found in the previous one
-                    passwordSet = !passwordCleared && (passwordSet || !!$('admin_password').value);
-                    passwordCleared = false;
-                    $('wifi_password').value = $('admin_password').value = $('admin_password_confirm').value = '';
-                    showPassword();
-                    renderDevices(); // The input names in the monitors' labels
-                }
+                repository = settings.update_repository;
+                showFirmware().catch(() => {}); // A new repository forgets the release found in the previous one
+                passwordSet = !passwordCleared && (passwordSet || !!$('admin_password').value);
+                passwordCleared = false;
+                $('wifi_password').value = $('admin_password').value = $('admin_password_confirm').value = '';
+                showPassword();
+                renderDevices(); // The input names in the monitors' labels
             } catch (e) {
                 message.innerText = 'Not saved: ' + e.message;
             }
@@ -536,7 +538,6 @@ content = r"""<!DOCTYPE html>
 
         let available = null; // The newer release to install, if any
         let repository = ''; // Where it comes from, as saved
-        let running = ''; // The firmware version
 
         // The firmware status, right of the section title: dot color, text; no links while busy
         function showUpdate(state, text, busy) {
@@ -549,44 +550,33 @@ content = r"""<!DOCTYPE html>
             $('update-check').hidden = !!busy;
         }
 
-        function showAvailable(version, latest) {
-            running = version;
-            available = latest;
-            showUpdate(latest ? 'warn' : '', version);
-        }
-
-        // What the device tells (GET /api/status): the Wi-Fi signal, and with firmware, the firmware row. Throws while it does not answer.
-        async function showStatus(firmware) {
-            let data;
+        // The Wi-Fi signal (GET /api/wifi)
+        async function showWifi() {
             try {
-                const response = await fetch('/api/status', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
-                data = await response.json();
+                const data = await api('/api/wifi', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
+                $('wifi-status').innerText = showSignal($('signal'), data.rssi);
             } catch (e) {
                 showSignal($('signal'), null);
                 $('wifi-status').innerText = 'The device does not answer';
-                throw e;
             }
-            $('wifi-status').innerText = showSignal($('signal'), data.rssi);
-            if (firmware) {
-                if (data.last_update) // How the last update went, on mouseover
-                    $('update-text').title = data.last_update;
-                showAvailable(data.version, data.update); // A newer release, found by the daily check
-            }
+        }
+
+        // The firmware row (GET /api/firmware). Throws while the device does not answer.
+        async function showFirmware() {
+            const data = await api('/api/firmware', { signal: AbortSignal.timeout(3000) }); // The device may be restarting
+            available = data.update_available ? data.latest_release : null;
+            $('update-text').title = data.last_update_result || ''; // On mouseover
+            if (available || !data.latest_release) // null: not looked up yet
+                showUpdate(available ? 'warn' : '', data.version);
+            else
+                showUpdate('on', data.version + ', up to date');
         }
 
         async function checkUpdate() {
             showUpdate('', 'Checking for updates...', true);
             try {
-                const response = await fetch('/api/update/latest');
-                const data = await response.json();
-                if (!response.ok)
-                    throw new Error(data.message);
-                if (data.newer)
-                    showAvailable(running, data.version);
-                else {
-                    available = null;
-                    showUpdate('on', running + ', up to date');
-                }
+                await api('/api/firmware/check_for_update', { method: 'POST' });
+                await showFirmware();
             } catch (e) {
                 showUpdate('off', 'Check failed: ' + e.message);
             }
@@ -598,7 +588,7 @@ content = r"""<!DOCTYPE html>
             await new Promise(resolve => setTimeout(resolve, 5000));
             for (let attempt = 0; attempt < 60; attempt++) {
                 try {
-                    await showStatus(true);
+                    await showFirmware();
                     return true;
                 } catch (e) {
                     await new Promise(resolve => setTimeout(resolve, 3000));
@@ -613,10 +603,7 @@ content = r"""<!DOCTYPE html>
                 return;
             showUpdate('', 'Installing ' + available + ' (about a minute)...', true);
             try {
-                const response = await fetch('/api/update/latest', { method: 'POST' });
-                const data = await response.json();
-                if (!response.ok)
-                    throw new Error(data.message);
+                await api('/api/firmware/install_latest', { method: 'POST' });
                 await waitForRestart(text => showUpdate('', text, true));
             } catch (e) {
                 showUpdate('off', 'Update failed: ' + e.message);
@@ -630,7 +617,7 @@ content = r"""<!DOCTYPE html>
                 return;
             }
             const request = new XMLHttpRequest(); // Unlike fetch, it reports the upload's progress
-            request.open('POST', '/api/update');
+            request.open('POST', '/api/firmware/install_file');
             request.upload.onprogress = event => $('progress').value = event.loaded / event.total;
             request.onload = async () => {
                 $('progress').hidden = true;
@@ -651,10 +638,11 @@ content = r"""<!DOCTYPE html>
 
         window.onload = () => {
             load();
-            showStatus(true).catch(() => {});
+            showWifi();
+            showFirmware().catch(() => {});
             setInterval(() => {
                 if (!document.hidden)
-                    showStatus(false).catch(() => {}); // The signal, for placing the device
+                    showWifi(); // The signal, for placing the device
             }, 5000);
         };
     </script>

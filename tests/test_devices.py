@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
+from mocks import ClientSession, SoftI2C, TestCase  # First: puts src/ on sys.path
 import board
-from mocks import ClientSession, SoftI2C, TestCase
 from ddc_monitor import DdcMonitor
 from device import Device
 from generic_device import GenericDevice

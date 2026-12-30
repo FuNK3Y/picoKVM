@@ -50,13 +50,7 @@ graph LR
 The settings page (*Settings*, below the switch button at `http://picokvm.local`) edits everything: Wi-Fi, input names and colors, LED brightness, admin password, devices (monitors, ...) and [updates](#updates).
 
 ### Admin password
-Once set, the admin password protects everything the settings page does: opening it, reading and changing the configuration, and installing updates, from the page or through the API. The browser asks for it (any user name); API calls send it as HTTP Basic credentials, e.g. `curl -u admin:<password>`. Switching inputs, the state and `/metrics` stay open.
-
-**Until it is set, all of that is open to anyone on the network.**
-
-To remove it, use *Clear password*, then *Save*, on the settings page, or send `"admin_password": null` to `/api/config`; everything above is then open again.
-
-It travels over plain HTTP, so anyone able to watch the network traffic can read it.
+**Until it is set, anyone on the network can change the settings and install firmware.** Once set, the settings page, `/api/config` and updates require it, with any user name (`curl -u admin:<admin_password>`); switching, the state and `/metrics` stay open. It travels over plain HTTP: anyone able to watch the network traffic can read it. *Clear password*, then *Save*, removes it.
 
 ### Devices
 Monitors, and other devices to switch along, are added under *Devices* on the settings page: a form for DDC/CI monitors, JSON for the others ([`config.example.json`](config.example.json) has an example of each).
@@ -75,10 +69,11 @@ A `GenericDevice` sends an HTTP request for each input: another monitor's API (e
 ## Use
 Switch with the button, the web page at `http://picokvm.local` (it follows the KVM whoever switches it), or the API:
 ```sh
-curl -X POST http://picokvm.local/api/active_input/A   # or B; without the input, toggles
-curl http://picokvm.local/api/active_input             # the state: active input, switching, last error
-curl http://picokvm.local/api/events                   # the state as server-sent events, on every change, with the status below
-curl http://picokvm.local/api/status                   # firmware version, last update, newer release found (if any), Wi-Fi signal (dBm)
+curl -X POST http://picokvm.local/api/switch/A   # or B; without the input, toggles
+curl http://picokvm.local/api/switch             # active input, switching, last error
+curl http://picokvm.local/api/wifi               # Wi-Fi signal (dBm)
+curl http://picokvm.local/api/firmware           # version, latest release (null until looked up), whether it is newer, how the last update went (until the next restart)
+curl http://picokvm.local/api/events             # the three above, as server-sent events: {"switch": ..., "wifi": ..., "firmware": ...}
 ```
 `/api/config` reads (`GET`) and writes (`POST`) the configuration, without the passwords, only `admin_password_set` tells whether one is set ([admin password](#admin-password) required). `/metrics` gives Wi-Fi signal, memory, USB power and version for Prometheus.
 
@@ -89,8 +84,9 @@ The device looks for a new [release](https://github.com/FuNK3Y/picoKVM/releases)
 
 The same through the API, with the [admin password](#admin-password):
 ```sh
-curl -u admin:<admin_password> -X POST http://picokvm.local/api/update/latest
-curl -u admin:<admin_password> --data-binary @firmware-ota.bin http://picokvm.local/api/update
+curl -u admin:<admin_password> -X POST http://picokvm.local/api/firmware/check_for_update   # now; GET /api/firmware then tells what it found
+curl -u admin:<admin_password> -X POST http://picokvm.local/api/firmware/install_latest     # from GitHub
+curl -u admin:<admin_password> --data-binary @firmware-ota.bin http://picokvm.local/api/firmware/install_file
 ```
 
 MicroPython does not check GitHub's certificate when downloading a release: the SHA-256 GitHub publishes only guards against a corrupted download.
