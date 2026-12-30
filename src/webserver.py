@@ -16,7 +16,7 @@ class Request:
         self.reader = reader
         self.writer = writer
         self.headers = headers
-        self.argument = argument  # The <input> of /api/switch/<input>, the <hdmi> of /api/ddc/<hdmi>
+        self.argument = argument  # The <input> of /api/input/switch/<input>, the <hdmi> of /api/ddc/<hdmi>
 
 
 OPEN, ADMIN = False, True  # Whether a route requires admin_password, when set
@@ -37,9 +37,9 @@ class WebServer:
             ("GET", "/config"): (self.config_page, ADMIN),
             ("GET", "/style.css"): (self.stylesheet, OPEN),
             ("GET", "/metrics"): (self.metrics, OPEN),
-            ("GET", "/api/switch"): (self.get_switch, OPEN),
-            ("POST", "/api/switch"): (self.set_switch, OPEN),  # Toggles
-            ("POST", "/api/switch/<input>"): (self.set_switch, OPEN),
+            ("GET", "/api/input"): (self.get_input, OPEN),
+            ("POST", "/api/input/switch"): (self.switch_input, OPEN),  # Toggles
+            ("POST", "/api/input/switch/<input>"): (self.switch_input, OPEN),
             ("GET", "/api/wifi"): (self.get_wifi, OPEN),
             ("GET", "/api/firmware"): (self.get_firmware, OPEN),
             ("POST", "/api/firmware/check_for_update"): (self.check_for_update, ADMIN),
@@ -81,9 +81,9 @@ class WebServer:
             return
         path = path.rstrip("/") or "/"
         argument = None
-        if path.startswith("/api/switch/"):
-            argument = path[len("/api/switch/") :]
-            path = "/api/switch/<input>" if argument in ("A", "B") else None
+        if path.startswith("/api/input/switch/"):
+            argument = path[len("/api/input/switch/") :]
+            path = "/api/input/switch/<input>" if argument in ("A", "B") else None
         elif path.startswith("/api/ddc/"):
             argument = path[len("/api/ddc/") :]
             path = "/api/ddc/<hdmi>" if argument in [str(hdmi) for hdmi in board.HDMI_DDC] else None
@@ -157,11 +157,11 @@ class WebServer:
     async def get_firmware(self, request):
         self.json_response(request.writer, "200 OK", self.updater.state())
 
-    async def get_switch(self, request):
+    async def get_input(self, request):
         self.json_response(request.writer, "200 OK", self.controller.state())
 
     async def events(self, request):
-        """Server-sent events: what GET /api/switch, /api/wifi and /api/firmware give, on every switch change and every _EVENT_INTERVAL."""
+        """Server-sent events: what GET /api/input, /api/wifi and /api/firmware give, on every change of the input and every _EVENT_INTERVAL."""
         if self._event_streams >= self._MAX_EVENT_STREAMS:
             self.error(request.writer, "503 Service Unavailable", "Too many open pages")
             return
@@ -171,7 +171,7 @@ class WebServer:
             writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
             while True:
                 changed = self.controller.changed  # Before sending the state, not to miss a change in between
-                state = {"switch": self.controller.state(), "wifi": self.wifi(), "firmware": self.updater.state()}
+                state = {"input": self.controller.state(), "wifi": self.wifi(), "firmware": self.updater.state()}
                 writer.write(f"data: {json.dumps(state)}\n\n")
                 await writer.drain()
                 try:
@@ -183,13 +183,13 @@ class WebServer:
         finally:
             self._event_streams -= 1
 
-    async def set_switch(self, request):
+    async def switch_input(self, request):
         try:
             await self.controller.set_active_input(request.argument)
         except Exception as e:
             self.error(request.writer, "500 Internal Server Error", str(e))
         else:
-            await self.get_switch(request)
+            await self.get_input(request)
 
     async def get_config(self, request):
         self.json_response(request.writer, "200 OK", Config.public())

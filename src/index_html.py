@@ -58,7 +58,7 @@ content = r"""<!DOCTYPE html>
         }
     </style>
     <script>
-        function showSwitch(state) {
+        function showInput(state) {
             const [input, settings] = Object.entries(state.switching || state.active_input)[0];
             const button = document.querySelector('.api-button');
             button.innerText = (state.switching ? 'Switching to ' : 'Active input: ') + settings.name;
@@ -92,7 +92,7 @@ content = r"""<!DOCTYPE html>
             const events = new EventSource('/api/events');
             events.onmessage = event => {
                 const data = JSON.parse(event.data);
-                showSwitch(data.switch);
+                showInput(data.input);
                 showWifi(data.wifi);
                 showFirmware(data.firmware);
             };
@@ -104,10 +104,10 @@ content = r"""<!DOCTYPE html>
         }
 
         async function toggle() {
-            const response = await fetch('/api/switch', { method: 'POST' });
+            const response = await fetch('/api/input/switch', { method: 'POST' });
             const data = await response.json();
             if (response.ok)
-                showSwitch(data);
+                showInput(data);
             else
                 document.querySelector('#error').innerText = 'Switch failed: ' + data.message;
         }

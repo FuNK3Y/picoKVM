@@ -69,11 +69,11 @@ A `GenericDevice` sends an HTTP request for each input: another monitor's API (e
 ## Use
 Switch with the button, the web page at `http://picokvm.local` (it follows the KVM whoever switches it), or the API:
 ```sh
-curl -X POST http://picokvm.local/api/switch/A   # or B; without the input, toggles
-curl http://picokvm.local/api/switch             # active input, switching, last error
-curl http://picokvm.local/api/wifi               # Wi-Fi signal (dBm)
-curl http://picokvm.local/api/firmware           # version, latest release (null until looked up), whether it is newer, how the last update went (until the next restart)
-curl http://picokvm.local/api/events             # the three above, as server-sent events: {"switch": ..., "wifi": ..., "firmware": ...}
+curl -X POST http://picokvm.local/api/input/switch/A   # or B; without the input, toggles
+curl http://picokvm.local/api/input                    # active input, switching, last error
+curl http://picokvm.local/api/wifi                     # Wi-Fi signal (dBm)
+curl http://picokvm.local/api/firmware                 # version, latest release (null until looked up), whether it is newer, how the last update went (until the next restart)
+curl http://picokvm.local/api/events                   # the three above, as server-sent events: {"input": ..., "wifi": ..., "firmware": ...}
 ```
 `/api/config` reads (`GET`) and writes (`POST`) the configuration, without the passwords, only `admin_password_set` tells whether one is set ([admin password](#admin-password) required). `/metrics` gives Wi-Fi signal, memory, USB power and version for Prometheus.
 

@@ -97,12 +97,12 @@ class WebServerTest(TestCase):
         self.assertIn("Content-Type: text/css", headers)
         self.assertIn(b"prefers-color-scheme: dark", content)
 
-    async def test_switch(self):
-        status, _, content = await self.request("POST /api/switch/B HTTP/1.1\r\n")
+    async def test_input(self):
+        status, _, content = await self.request("POST /api/input/switch/B HTTP/1.1\r\n")
         self.assertEqual(status, "HTTP/1.1 200 OK")
         self.assertEqual(content, {"active_input": {"B": Config.inputs["B"]}, "switching": None, "error": None})
         self.assertEqual(Config.devices[0].inputs, ["B"])
-        status, _, content = await self.request("GET /api/switch HTTP/1.1\r\n")
+        status, _, content = await self.request("GET /api/input HTTP/1.1\r\n")
         self.assertEqual(content, {"active_input": {"B": Config.inputs["B"]}, "switching": None, "error": None})
 
     async def test_unknown(self):
@@ -122,8 +122,8 @@ class WebServerTest(TestCase):
         head, _, body = writer.data.partition(b"\r\n\r\n")
         self.assertIn(b"Content-Type: text/event-stream", head)
         events = [json.loads(line[6:]) for line in body.split(b"\n\n") if line]
-        self.assertEqual([(list(event["switch"]["active_input"]), event["switch"]["switching"] and list(event["switch"]["switching"])) for event in events], [(["A"], None), (["A"], ["B"]), (["B"], None)])
-        for name in ("switch", "wifi", "firmware"):  # Each as its own GET gives it
+        self.assertEqual([(list(event["input"]["active_input"]), event["input"]["switching"] and list(event["input"]["switching"])) for event in events], [(["A"], None), (["A"], ["B"]), (["B"], None)])
+        for name in ("input", "wifi", "firmware"):  # Each as its own GET gives it
             self.assertEqual(events[-1][name], (await self.request(f"GET /api/{name} HTTP/1.1\r\n"))[2])
 
         self.server._EVENT_INTERVAL = 0.05  # The state is sent again while nothing changes
@@ -143,17 +143,17 @@ class WebServerTest(TestCase):
         self.assertEqual((await self.request("GET /api/events HTTP/1.1\r\n"))[0], "HTTP/1.1 503 Service Unavailable")
 
     async def test_paths(self):
-        self.assertEqual((await self.request("POST /api/switch/B/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
-        self.assertEqual((await self.request("POST /api/switch/ HTTP/1.1\r\n"))[2]["active_input"], {"A": Config.inputs["A"]})  # Toggles
-        self.assertEqual((await self.request("POST /api/switch/C HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
-        self.assertEqual((await self.request("GET /api/switch/A HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
+        self.assertEqual((await self.request("POST /api/input/switch/B/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
+        self.assertEqual((await self.request("POST /api/input/switch/ HTTP/1.1\r\n"))[2]["active_input"], {"A": Config.inputs["A"]})  # Toggles
+        self.assertEqual((await self.request("POST /api/input/switch/C HTTP/1.1\r\n"))[0], "HTTP/1.1 404 Not Found")
+        self.assertEqual((await self.request("GET /api/input/switch/A HTTP/1.1\r\n"))[0], "HTTP/1.1 405 Method Not Allowed")
         self.assertEqual((await self.request("GET /api/wifi/ HTTP/1.1\r\n"))[0], "HTTP/1.1 200 OK")
 
     async def test_errors(self):
         status, _, content = await self.request("POST /api/firmware/install_file HTTP/1.1\r\nAuthorization: Basic A\r\n")  # Not base64
         self.assertEqual(status, "HTTP/1.1 401 Unauthorized")
         Config.devices[0].set_active_input = None  # Not callable: the switch fails
-        status, _, content = await self.request("POST /api/switch/B HTTP/1.1\r\n")
+        status, _, content = await self.request("POST /api/input/switch/B HTTP/1.1\r\n")
         self.assertEqual(status, "HTTP/1.1 500 Internal Server Error")
         with patch.object(Updater, "install", side_effect=OSError("flash failure")):
             status, _, content = await self.upload(image("v2.0.0"))
