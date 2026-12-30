@@ -37,6 +37,10 @@ a {
     color: var(--accent);
 }
 
+[hidden] {
+    display: none !important; /* Over any display set on the element */
+}
+
 .muted {
     color: var(--muted);
     font-size: 14px;
