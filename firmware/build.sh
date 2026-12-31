@@ -9,9 +9,7 @@
 #   firmware-ota.bin  application only: uploaded for an over-the-air update
 set -e
 
-# At least v1.30.0: the aiohttp of earlier releases cannot follow the redirect of GitHub's downloads (src/updater.py).
-# Its ports/esp32/README.md gives the ESP-IDF versions it supports.
-MICROPYTHON_VERSION=v1.30.0
+MICROPYTHON_VERSION=v1.30.0  # Its ports/esp32/README.md gives the ESP-IDF versions it supports
 
 firmware_dir=$(cd "$(dirname "$0")" && pwd)
 build_dir="$firmware_dir/build"
